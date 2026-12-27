@@ -1,0 +1,228 @@
+/// Pure-Blood domain models for Ottagono (GitHub REST v3 client).
+namespace ottagono_core
+
+pub struct AuthUser {
+    pub login: str = ""
+    pub name: str = ""
+    pub bio: str = ""
+    pub company: str = ""
+    pub location: str = ""
+    pub public_repos: u64 = 0u64
+    pub private_repos: u64 = 0u64
+    pub followers: u64 = 0u64
+    pub following: u64 = 0u64
+    pub html_url: str = ""
+}
+
+pub struct Repo {
+    pub id: u64 = 0u64
+    pub name: str = ""
+    pub full_name: str = ""
+    pub owner: str = ""
+    pub description: str = ""
+    pub language: str = ""
+    pub default_branch: str = "main"
+    pub updated_at: str = ""
+    pub html_url: str = ""
+    pub stargazers_count: u64 = 0u64
+    pub forks_count: u64 = 0u64
+    pub open_issues_count: u64 = 0u64
+    pub is_private: bool = false
+    pub is_fork: bool = false
+    pub is_archived: bool = false
+    pub is_starred: bool = false
+}
+
+pub struct Notification {
+    pub id: str = ""
+    pub unread: bool = false
+    pub reason: str = ""
+    pub subject_type: str = ""
+    pub subject_title: str = ""
+    pub subject_url: str = ""
+    pub repo_full_name: str = ""
+    pub updated_at: str = ""
+    pub issue_number: u64 = 0u64
+}
+
+pub struct IssueItem {
+    pub number: u64 = 0u64
+    pub title: str = ""
+    pub body: str = ""
+    pub state: str = "open"
+    pub author: str = ""
+    pub created_at: str = ""
+    pub updated_at: str = ""
+    pub comments_count: u64 = 0u64
+    pub is_pr: bool = false
+    pub is_draft: bool = false
+    pub is_merged: bool = false
+    pub labels: Vec<str> = []
+    pub html_url: str = ""
+    pub head_ref: str = ""
+    pub base_ref: str = ""
+    pub additions: u64 = 0u64
+    pub deletions: u64 = 0u64
+    pub changed_files: u64 = 0u64
+}
+
+pub struct IssueComment {
+    pub id: u64 = 0u64
+    pub author: str = ""
+    pub body: str = ""
+    pub created_at: str = ""
+}
+
+pub struct PullFile {
+    pub filename: str = ""
+    pub status: str = "modified"
+    pub additions: u64 = 0u64
+    pub deletions: u64 = 0u64
+    pub patch: str = ""
+}
+
+pub struct CommitItem {
+    pub sha: str = ""
+    pub short_sha: str = ""
+    pub message_title: str = ""
+    pub message_body: str = ""
+    pub author: str = ""
+    pub date: str = ""
+    pub html_url: str = ""
+    pub additions: u64 = 0u64
+    pub deletions: u64 = 0u64
+    pub files: Vec<PullFile> = []
+}
+
+pub struct WorkflowRun {
+    pub id: u64 = 0u64
+    pub name: str = ""
+    pub display_title: str = ""
+    pub status: str = ""
+    pub conclusion: str = ""
+    pub branch: str = ""
+    pub event: str = ""
+    pub run_number: u64 = 0u64
+    pub created_at: str = ""
+    pub updated_at: str = ""
+    pub html_url: str = ""
+    pub repo_full_name: str = ""
+}
+
+pub struct WorkflowJob {
+    pub id: u64 = 0u64
+    pub name: str = ""
+    pub status: str = ""
+    pub conclusion: str = ""
+    pub started_at: str = ""
+    pub completed_at: str = ""
+}
+
+pub struct ReleaseItem {
+    pub id: u64 = 0u64
+    pub tag_name: str = ""
+    pub name: str = ""
+    pub body: str = ""
+    pub author: str = ""
+    pub published_at: str = ""
+    pub html_url: str = ""
+    pub is_prerelease: bool = false
+    pub is_draft: bool = false
+}
+
+pub struct TreeEntry {
+    pub name: str = ""
+    pub path: str = ""
+    pub is_dir: bool = false
+    pub size_bytes: u64 = 0u64
+    pub html_url: str = ""
+}
+
+pub struct FileContent {
+    pub name: str = ""
+    pub path: str = ""
+    pub size_bytes: u64 = 0u64
+    pub text: str = ""
+    pub html_url: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum DiffLineKind {
+    Hunk
+    Add
+    Del
+    Context
+}
+
+pub struct DiffLine {
+    pub kind: DiffLineKind = .Context
+    pub old_line: u32 = 0u32
+    pub new_line: u32 = 0u32
+    pub text: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum MdBlockKind {
+    Heading1
+    Heading2
+    Heading3
+    Paragraph
+    CodeBlock
+    Quote
+    Bullet
+    Divider
+}
+
+pub struct MdBlock {
+    pub kind: MdBlockKind = .Paragraph
+    pub text: str = ""
+}
+
+pub struct DeviceAuthStart {
+    pub device_code: str = ""
+    pub user_code: str = ""
+    pub verification_uri: str = ""
+    pub interval_sec: u32 = 5u32
+    pub expires_in: u32 = 900u32
+}
+
+pub struct DevicePollResult {
+    pub access_token: str = ""
+    pub error: str = ""
+    pub error_description: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum RepoFilter {
+    All
+    Mine
+    Private
+    Starred
+    Explore
+}
+
+pub enum GitHubLinkTarget {
+    None
+    User { login: str }
+    Repo { full_name: str }
+    RepoCode { full_name: str, path: str }
+    RepoFile { full_name: str, path: str }
+    RepoCiRel { full_name: str }
+    Issue { full_name: str, number: u64, is_pr: bool }
+    Commit { full_name: str, sha: str }
+}
+
+@derive(Copy, Eq)
+pub enum RepoSort {
+    Updated
+    Stars
+    Name
+}
+
+@derive(Copy, Eq)
+pub enum InboxFilter {
+    All
+    Unread
+    PullRequests
+    Issues
+}

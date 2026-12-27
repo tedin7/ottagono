@@ -1,0 +1,173 @@
+/// Pure-Blood Markdown block parser for READMEs, Issues, PR descriptions, and Releases.
+namespace ottagono_core
+
+/// Strips common inline markdown noise (`**`, `__`, `` ` ``, `[label](url)` -> `label`) for crisp native text rendering.
+pub fn clean_inline_md(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = raw.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c = raw.byte(i)
+        // Skip image badge syntax ![alt](url) -> [alt]
+        if c == 33u8 && i + 1u64 < n && raw.byte(i + 1u64) == 91u8 {
+            let close_br = raw.find_from("]", i + 2u64) catch { NotFound { .. } => n }
+            if close_br < n && close_br + 1u64 < n && raw.byte(close_br + 1u64) == 40u8 {
+                let close_p = raw.find_from(")", close_br + 2u64) catch { NotFound { .. } => n }
+                if close_p < n {
+                    i = close_p + 1u64
+                    continue
+                }
+            }
+        }
+        // Convert [label](url) -> label
+        if c == 91u8 {
+            let close_br = raw.find_from("]", i + 1u64) catch { NotFound { .. } => n }
+            if close_br < n && close_br + 1u64 < n && raw.byte(close_br + 1u64) == 40u8 {
+                let close_p = raw.find_from(")", close_br + 2u64) catch { NotFound { .. } => n }
+                if close_p < n {
+                    let lbl = raw[(i + 1u64)..close_br].clone()
+                    out.push_str(lbl)
+                    i = close_p + 1u64
+                    continue
+                }
+            }
+        }
+        // Skip ** and __ emphasis markers
+        if (c == 42u8 || c == 95u8) && i + 1u64 < n && raw.byte(i + 1u64) == c {
+            i += 2u64
+            continue
+        }
+        // Skip single backticks
+        if c == 96u8 {
+            i += 1u64
+            continue
+        }
+        // Strip simple inline HTML tags like <br>, <p>, </a>, <img ...>
+        if c == 60u8 {
+            let close_gt = raw.find_from(">", i + 1u64) catch { NotFound { .. } => n }
+            if close_gt < n && (close_gt - i) < 180u64 {
+                i = close_gt + 1u64
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1u64
+    }
+    if (try out.to_str()) is .Ok(s) { s.trim() } else { raw.trim() }
+}
+
+/// Parses Markdown text into structured blocks bounded to `max_blocks` for smooth mobile rendering.
+pub fn parse_markdown_blocks(src: str, max_blocks: u64) -> Vec<MdBlock> {
+    let blocks: Vec<MdBlock> = []
+    if src.is_empty() { return move blocks }
+    let lines = src.lines()
+    let in_code = false
+    let code_buf = std.bytes.Bytes.new()
+    let para_buf = std.bytes.Bytes.new()
+
+    let i: u64 = 0u64
+    while i < lines.len() && blocks.len() < max_blocks {
+        let raw_ln = lines[i]
+        let trimmed = raw_ln.trim()
+
+        if trimmed.starts_with("```") {
+            if !para_buf.is_empty() {
+                if (try para_buf.to_str()) is .Ok(pt) {
+                    let cleaned = clean_inline_md(pt)
+                    if !cleaned.is_empty() {
+                        blocks.push(MdBlock { kind: .Paragraph, text: move cleaned })
+                    }
+                }
+                para_buf.clear()
+            }
+            if in_code {
+                if (try code_buf.to_str()) is .Ok(ct) {
+                    if !ct.is_empty() {
+                        blocks.push(MdBlock { kind: .CodeBlock, text: move ct })
+                    }
+                }
+                code_buf.clear()
+                in_code = false
+            } else {
+                in_code = true
+            }
+            i += 1u64
+            continue
+        }
+
+        if in_code {
+            if !code_buf.is_empty() { code_buf.push_byte(10u8) }
+            code_buf.push_str(raw_ln)
+            i += 1u64
+            continue
+        }
+
+        if trimmed.is_empty() {
+            if !para_buf.is_empty() {
+                if (try para_buf.to_str()) is .Ok(pt) {
+                    let cleaned = clean_inline_md(pt)
+                    if !cleaned.is_empty() {
+                        blocks.push(MdBlock { kind: .Paragraph, text: move cleaned })
+                    }
+                }
+                para_buf.clear()
+            }
+            i += 1u64
+            continue
+        }
+
+        // Flush paragraph before structured block
+        let is_struct = trimmed.starts_with("#") ||
+                        trimmed.starts_with(">") ||
+                        trimmed.starts_with("- ") ||
+                        trimmed.starts_with("* ") ||
+                        trimmed == "---" || trimmed == "***"
+        if is_struct && !para_buf.is_empty() {
+            if (try para_buf.to_str()) is .Ok(pt) {
+                let cleaned = clean_inline_md(pt)
+                if !cleaned.is_empty() {
+                    blocks.push(MdBlock { kind: .Paragraph, text: move cleaned })
+                }
+            }
+            para_buf.clear()
+        }
+
+        if trimmed == "---" || trimmed == "***" {
+            blocks.push(MdBlock { kind: .Divider, text: "" })
+        } else if trimmed.starts_with("### ") {
+            let t = clean_inline_md(trimmed[4u64..trimmed.len()].clone())
+            if !t.is_empty() { blocks.push(MdBlock { kind: .Heading3, text: move t }) }
+        } else if trimmed.starts_with("## ") {
+            let t = clean_inline_md(trimmed[3u64..trimmed.len()].clone())
+            if !t.is_empty() { blocks.push(MdBlock { kind: .Heading2, text: move t }) }
+        } else if trimmed.starts_with("# ") {
+            let t = clean_inline_md(trimmed[2u64..trimmed.len()].clone())
+            if !t.is_empty() { blocks.push(MdBlock { kind: .Heading1, text: move t }) }
+        } else if trimmed.starts_with(">") {
+            let sub = if trimmed.len() > 1u64 { trimmed[1u64..trimmed.len()].clone() } else { "" }
+            let t = clean_inline_md(sub)
+            if !t.is_empty() { blocks.push(MdBlock { kind: .Quote, text: move t }) }
+        } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+            let t = clean_inline_md(trimmed[2u64..trimmed.len()].clone())
+            if !t.is_empty() { blocks.push(MdBlock { kind: .Bullet, text: move t }) }
+        } else {
+            if !para_buf.is_empty() { para_buf.push_byte(32u8) }
+            para_buf.push_str(trimmed)
+        }
+        i += 1u64
+    }
+
+    if in_code && !code_buf.is_empty() && blocks.len() < max_blocks {
+        if (try code_buf.to_str()) is .Ok(ct) {
+            blocks.push(MdBlock { kind: .CodeBlock, text: move ct })
+        }
+    } else if !para_buf.is_empty() && blocks.len() < max_blocks {
+        if (try para_buf.to_str()) is .Ok(pt) {
+            let cleaned = clean_inline_md(pt)
+            if !cleaned.is_empty() {
+                blocks.push(MdBlock { kind: .Paragraph, text: move cleaned })
+            }
+        }
+    }
+    move blocks
+}

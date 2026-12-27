@@ -1,0 +1,413 @@
+/// Material 3 Expressive + Apple Liquid Glass Paper White (#F9F8F6) & Granite Dark (#121211) themes for Ottagono.
+namespace ottagono_android
+
+pub struct Palette {
+    pub is_dark: bool
+    pub bg_canvas: ui.Color
+    pub bg_surface: ui.Color
+    pub bg_card: ui.Color
+    pub bg_card_hover: ui.Color
+    pub bg_card_pressed: ui.Color
+    pub bg_inner: ui.Color
+    pub bg_code: ui.Color
+    pub bg_nav: ui.Color
+    pub bg_chip: ui.Color
+    pub bg_chip_active: ui.Color
+    pub border_subtle: ui.Color
+    pub border_strong: ui.Color
+    pub text_primary: ui.Color
+    pub text_secondary: ui.Color
+    pub text_muted: ui.Color
+    pub text_on_accent: ui.Color
+    pub accent: ui.Color
+    pub accent_dim: ui.Color
+    pub gh_open: ui.Color
+    pub gh_open_bg: ui.Color
+    pub gh_merged: ui.Color
+    pub gh_merged_bg: ui.Color
+    pub gh_closed: ui.Color
+    pub gh_closed_bg: ui.Color
+    pub gh_amber: ui.Color
+    pub gh_amber_bg: ui.Color
+    pub diff_add_fg: ui.Color
+    pub diff_add_bg: ui.Color
+    pub diff_del_fg: ui.Color
+    pub diff_del_bg: ui.Color
+    pub diff_hunk_fg: ui.Color
+    pub diff_hunk_bg: ui.Color
+    pub shadow_alpha: f32
+}
+
+/// Crisp A4 Paper White (#F9F8F6) with warm terracotta (#C67139), botanical sage (#2F6F44), plum (#6D439B), and oxide (#A83227).
+pub fn paper_white_palette() -> Palette {
+    Palette {
+        is_dark: false
+        bg_canvas: ui.Color.from_rgb(0xF9F8F6u32, 1.0)
+        bg_surface: ui.Color.from_rgb(0xF9F8F6u32, 0.94)
+        bg_card: ui.Color.from_rgb(0xFFFFFFu32, 0.93)
+        bg_card_hover: ui.Color.from_rgb(0xF4F2EEu32, 0.96)
+        bg_card_pressed: ui.Color.from_rgb(0xEEECE8u32, 0.98)
+        bg_inner: ui.Color.from_rgb(0xF3F1EDu32, 0.88)
+        bg_code: ui.Color.from_rgb(0xF2EFEAu32, 0.96)
+        bg_nav: ui.Color.from_rgb(0xFFFFFFu32, 0.92)
+        bg_chip: ui.Color.from_rgb(0xF3F1EDu32, 0.92)
+        bg_chip_active: ui.Color.from_rgb(0xFDEEE1u32, 0.96)
+        border_subtle: ui.Color.from_rgb(0xE5E3DEu32, 1.0)
+        border_strong: ui.Color.from_rgb(0xCFCBC3u32, 1.0)
+        text_primary: ui.Color.from_rgb(0x1E1C1Au32, 1.0)
+        text_secondary: ui.Color.from_rgb(0x5E574Bu32, 1.0)
+        text_muted: ui.Color.from_rgb(0x82796Au32, 1.0)
+        text_on_accent: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+        accent: ui.Color.from_rgb(0xC67139u32, 1.0)
+        accent_dim: ui.Color.from_rgb(0xFDEEE1u32, 1.0)
+        gh_open: ui.Color.from_rgb(0x2B6A3Eu32, 1.0)
+        gh_open_bg: ui.Color.from_rgb(0xDCF0E2u32, 0.94)
+        gh_merged: ui.Color.from_rgb(0x693F96u32, 1.0)
+        gh_merged_bg: ui.Color.from_rgb(0xEDE6F7u32, 0.94)
+        gh_closed: ui.Color.from_rgb(0xA63429u32, 1.0)
+        gh_closed_bg: ui.Color.from_rgb(0xF7DEDEu32, 0.94)
+        gh_amber: ui.Color.from_rgb(0x8C4B18u32, 1.0)
+        gh_amber_bg: ui.Color.from_rgb(0xFDEEE1u32, 0.94)
+        diff_add_fg: ui.Color.from_rgb(0x1A592Du32, 1.0)
+        diff_add_bg: ui.Color.from_rgb(0xE3F5E8u32, 0.96)
+        diff_del_fg: ui.Color.from_rgb(0x96241Bu32, 1.0)
+        diff_del_bg: ui.Color.from_rgb(0xFBE4E4u32, 0.96)
+        diff_hunk_fg: ui.Color.from_rgb(0x4C4669u32, 1.0)
+        diff_hunk_bg: ui.Color.from_rgb(0xECEAF6u32, 0.96)
+        shadow_alpha: 0.08
+    }
+}
+
+/// Warm Granite Dark (#121211) paired twin of Paper White — high-contrast WCAG AA/AAA tuned.
+pub fn granite_dark_palette() -> Palette {
+    Palette {
+        is_dark: true
+        bg_canvas: ui.Color.from_rgb(0x111110u32, 1.0)
+        bg_surface: ui.Color.from_rgb(0x171614u32, 0.94)
+        bg_card: ui.Color.from_rgb(0x1E1D1Bu32, 0.94)
+        bg_card_hover: ui.Color.from_rgb(0x272522u32, 0.96)
+        bg_card_pressed: ui.Color.from_rgb(0x302D29u32, 0.98)
+        bg_inner: ui.Color.from_rgb(0x171614u32, 0.94)
+        bg_code: ui.Color.from_rgb(0x151412u32, 0.98)
+        bg_nav: ui.Color.from_rgb(0x22201Du32, 0.95)
+        bg_chip: ui.Color.from_rgb(0x262421u32, 0.96)
+        bg_chip_active: ui.Color.from_rgb(0x452B1Au32, 0.98)
+        border_subtle: ui.Color.from_rgb(0x36332Eu32, 1.0)
+        border_strong: ui.Color.from_rgb(0x524D45u32, 1.0)
+        text_primary: ui.Color.from_rgb(0xF6F3EDu32, 1.0)
+        text_secondary: ui.Color.from_rgb(0xC9C1B5u32, 1.0)
+        text_muted: ui.Color.from_rgb(0xA1998Du32, 1.0)
+        text_on_accent: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+        accent: ui.Color.from_rgb(0xE08A50u32, 1.0)
+        accent_dim: ui.Color.from_rgb(0x422918u32, 1.0)
+        gh_open: ui.Color.from_rgb(0x8BE09Eu32, 1.0)
+        gh_open_bg: ui.Color.from_rgb(0x1B3622u32, 0.98)
+        gh_merged: ui.Color.from_rgb(0xD3B2F7u32, 1.0)
+        gh_merged_bg: ui.Color.from_rgb(0x322245u32, 0.98)
+        gh_closed: ui.Color.from_rgb(0xF79288u32, 1.0)
+        gh_closed_bg: ui.Color.from_rgb(0x451F1Cu32, 0.98)
+        gh_amber: ui.Color.from_rgb(0xF5BE7Au32, 1.0)
+        gh_amber_bg: ui.Color.from_rgb(0x422B16u32, 0.98)
+        diff_add_fg: ui.Color.from_rgb(0x9AEAB0u32, 1.0)
+        diff_add_bg: ui.Color.from_rgb(0x16301Fu32, 0.98)
+        diff_del_fg: ui.Color.from_rgb(0xFFA39Au32, 1.0)
+        diff_del_bg: ui.Color.from_rgb(0x3D1A1Au32, 0.98)
+        diff_hunk_fg: ui.Color.from_rgb(0xCCC4F5u32, 1.0)
+        diff_hunk_bg: ui.Color.from_rgb(0x28243Du32, 0.98)
+        shadow_alpha: 0.34
+    }
+}
+
+pub fn ott_palette(dark: bool) -> Palette {
+    if dark { granite_dark_palette() } else { paper_white_palette() }
+}
+
+pub fn glass_rim_card(p: Palette) -> ui.GlassRim {
+    ui.GlassRim {
+        width: 1.0
+        glow_spread: if p.is_dark { 10.0 } else { 8.0 }
+        glow: if p.is_dark { 0.05 } else { 0.03 }
+        prism: 0.0
+        sheen: if p.is_dark { 0.35 } else { 0.45 }
+        corner: 0.35
+        wash: if p.is_dark { 0.02 } else { 0.015 }
+    }
+}
+
+pub fn glass_rim_pill(p: Palette) -> ui.GlassRim {
+    ui.GlassRim {
+        width: 1.0
+        glow_spread: 8.0
+        glow: if p.is_dark { 0.06 } else { 0.03 }
+        prism: 0.0
+        sheen: if p.is_dark { 0.40 } else { 0.50 }
+        corner: 0.40
+        wash: if p.is_dark { 0.02 } else { 0.015 }
+    }
+}
+
+pub fn style_backdrop(p: Palette) -> ui.Style {
+    ui.Style { bg: .Some(p.bg_canvas) }
+}
+
+pub fn style_hero_card(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.all(18.0)
+        radius: 22.0
+        corners: .Squircle
+        bg: .Some(p.bg_card)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        glass: .Surface
+        glass_rim: .Some(glass_rim_card(p))
+        shadow_blur: 14.0
+        shadow_dy: 4.0
+        shadow_alpha: p.shadow_alpha
+        clip_children: true
+    }
+}
+
+pub fn style_glass_card(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.all(14.0)
+        radius: 18.0
+        corners: .Squircle
+        bg: .Some(p.bg_card)
+        hover_bg: .Some(p.bg_card_hover)
+        pressed_bg: .Some(p.bg_card_pressed)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        pressed_border: .Some(p.accent)
+        glass: .Surface
+        glass_rim: .Some(glass_rim_card(p))
+        shadow_blur: 10.0
+        shadow_dy: 3.0
+        shadow_alpha: p.shadow_alpha
+        clip_children: true
+    }
+}
+
+pub fn style_amber_card(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.all(15.0)
+        radius: 18.0
+        corners: .Squircle
+        bg: .Some(p.gh_amber_bg)
+        border_w: 1.0
+        border: .Some(ui.Color.with_alpha(p.accent, 0.38))
+        glass: .Surface
+        glass_rim: .Some(glass_rim_card(p))
+        shadow_blur: 8.0
+        shadow_dy: 2.0
+        shadow_alpha: p.shadow_alpha
+        clip_children: true
+    }
+}
+
+pub fn style_editorial_sheet(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(0.0, 2.0)
+        radius: 18.0
+        corners: .Squircle
+        bg: .Some(p.bg_card)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        glass: .Surface
+        glass_rim: .Some(glass_rim_card(p))
+        shadow_blur: 10.0
+        shadow_dy: 3.0
+        shadow_alpha: p.shadow_alpha
+        clip_children: true
+    }
+}
+
+pub fn style_editorial_row(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(14.0, 11.0)
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.bg_card_hover)
+        pressed_bg: .Some(p.bg_card_pressed)
+    }
+}
+
+pub fn style_inner_tile(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(11.0, 9.0)
+        radius: 14.0
+        corners: .Squircle
+        bg: .Some(p.bg_inner)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        clip_children: true
+    }
+}
+
+pub fn style_code_block(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.all(12.0)
+        radius: 14.0
+        corners: .Squircle
+        bg: .Some(p.bg_code)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        clip_children: true
+    }
+}
+
+pub fn style_quote_block(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(12.0, 8.0)
+        radius: 10.0
+        corners: .Squircle
+        bg: .Some(p.bg_inner)
+        border_w: 1.0
+        border: .Some(p.border_strong)
+    }
+}
+
+pub fn style_text_field(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(12.0, 8.0)
+        radius: 14.0
+        corners: .Squircle
+        bg: .Some(p.bg_inner)
+        border_w: 1.0
+        border: .Some(p.border_strong)
+        color: .Some(p.text_primary)
+        font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+    }
+}
+
+pub fn style_divider(p: Palette) -> ui.Style {
+    ui.Style { bg: .Some(p.border_subtle) }
+}
+
+pub fn style_dot(tint: ui.Color) -> ui.Style {
+    ui.Style { corners: .Capsule, bg: .Some(tint) }
+}
+
+pub fn style_primary_pill(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(14.0, 9.0)
+        corners: .Capsule
+        bg: .Some(p.accent)
+        hover_bg: .Some(ui.Color.mix_srgb(p.accent, p.text_primary, 0.10))
+        pressed_bg: .Some(ui.Color.mix_srgb(p.accent, p.text_primary, 0.18))
+        color: .Some(p.text_on_accent)
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+        glass: .Pill
+        glass_rim: .Some(glass_rim_pill(p))
+        shadow_blur: 8.0
+        shadow_dy: 2.0
+        shadow_alpha: p.shadow_alpha
+    }
+}
+
+pub fn style_secondary_pill(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(13.0, 8.5)
+        corners: .Capsule
+        bg: .Some(p.bg_chip)
+        hover_bg: .Some(p.bg_card_hover)
+        pressed_bg: .Some(p.bg_card_pressed)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        pressed_border: .Some(p.border_strong)
+        color: .Some(p.text_primary)
+        font: ui.Font.sized(12.5, ui.FACE_MEDIUM)
+        glass: .Pill
+        glass_rim: .Some(glass_rim_pill(p))
+    }
+}
+
+pub fn style_compact_pill(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(11.0, 6.5)
+        corners: .Capsule
+        bg: .Some(p.bg_chip)
+        hover_bg: .Some(p.bg_card_hover)
+        pressed_bg: .Some(p.bg_card_pressed)
+        border_w: 1.0
+        border: .Some(p.border_subtle)
+        pressed_border: .Some(p.border_strong)
+        color: .Some(p.text_primary)
+        font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+        glass: .Pill
+        glass_rim: .Some(glass_rim_pill(p))
+    }
+}
+
+pub fn style_chip(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(11.5, 6.5)
+        corners: .Capsule
+        bg: .Some(if active { p.bg_chip_active } else { p.bg_chip })
+        pressed_bg: .Some(p.bg_card_pressed)
+        border_w: 1.0
+        border: .Some(if active { p.accent } else { p.border_subtle })
+        color: .Some(if active { p.gh_amber } else { p.text_secondary })
+        font: ui.Font.sized(12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+        glass: .Pill
+    }
+}
+
+pub fn style_badge(fg: ui.Color, bg: ui.Color) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(8.5, 3.0)
+        corners: .Capsule
+        bg: .Some(bg)
+        border_w: 1.0
+        border: .Some(ui.Color.with_alpha(fg, 0.28))
+        color: .Some(fg)
+        font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD)
+    }
+}
+
+pub fn style_micro_badge(fg: ui.Color, bg: ui.Color) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(6.0, 1.5)
+        corners: .Capsule
+        bg: .Some(bg)
+        border_w: 1.0
+        border: .Some(ui.Color.with_alpha(fg, 0.28))
+        color: .Some(fg)
+        font: ui.Font.sized(9.5, ui.FACE_SEMIBOLD)
+    }
+}
+
+pub fn style_floating_nav(p: Palette) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(6.0, 5.5)
+        corners: .Capsule
+        bg: .Some(p.bg_nav)
+        border_w: 1.0
+        border: .Some(p.border_strong)
+        glass: .Pill
+        glass_rim: .Some(glass_rim_pill(p))
+        shadow_blur: 18.0
+        shadow_dy: 6.0
+        shadow_alpha: if p.is_dark { 0.38 } else { 0.12 }
+        clip_children: true
+    }
+}
+
+pub fn style_nav_item(p: Palette, active: bool) -> ui.Style {
+    ui.Style {
+        pad: ui.Insets.xy(12.5, 8.5)
+        corners: .Capsule
+        bg: .Some(if active { p.accent } else { ui.Color.clear() })
+        pressed_bg: .Some(p.bg_card_pressed)
+        color: .Some(if active { p.text_on_accent } else { p.text_secondary })
+        font: ui.Font.sized(12.5, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+    }
+}
+
+pub fn font_display() -> ui.Font { ui.Font { size_pt: 24.5, face: ui.FACE_BOLD, tabular_digits: true } }
+pub fn font_kpi() -> ui.Font { ui.Font { size_pt: 21.0, face: ui.FACE_BOLD, tabular_digits: true } }
+pub fn font_title() -> ui.Font { ui.Font { size_pt: 17.0, face: ui.FACE_SEMIBOLD } }
+pub fn font_h2() -> ui.Font { ui.Font { size_pt: 15.5, face: ui.FACE_SEMIBOLD } }
+pub fn font_row_title() -> ui.Font { ui.Font { size_pt: 14.0, face: ui.FACE_SEMIBOLD } }
+pub fn font_body() -> ui.Font { ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR } }
+pub fn font_caption() -> ui.Font { ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM, tabular_digits: true } }
+pub fn font_mono() -> ui.Font { ui.Font { size_pt: 11.5, face: ui.FACE_MONO, tabular_digits: true } }
+pub fn font_diff_num() -> ui.Font { ui.Font { size_pt: 10.5, face: ui.FACE_TABULAR_MONO, tabular_digits: true } }

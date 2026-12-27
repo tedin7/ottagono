@@ -1,0 +1,589 @@
+/// Resilient pure-Blood GitHub REST v3 JSON decoders built on std.json.Cursor.
+namespace ottagono_core
+
+priv fn j_str(c: std.json.Cursor, key: str, fb: str) -> str {
+    let opt = c.opt_field(key) catch { std.json.Bad { .. } => return fb.clone() }
+    match opt {
+        .Some(v) => v.as_str() catch { std.json.Bad { .. } => fb.clone() }
+        .None => fb.clone()
+    }
+}
+
+priv fn j_u64(c: std.json.Cursor, key: str, fb: u64) -> u64 {
+    let opt = c.opt_field(key) catch { std.json.Bad { .. } => return fb }
+    match opt {
+        .Some(v) => v.as_u64() catch { std.json.Bad { .. } => fb }
+        .None => fb
+    }
+}
+
+priv fn j_bool(c: std.json.Cursor, key: str, fb: bool) -> bool {
+    let opt = c.opt_field(key) catch { std.json.Bad { .. } => return fb }
+    match opt {
+        .Some(v) => v.as_bool() catch { std.json.Bad { .. } => fb }
+        .None => fb
+    }
+}
+
+priv fn j_has_non_null(c: std.json.Cursor, key: str) -> bool {
+    let opt = c.opt_field(key) catch { std.json.Bad { .. } => return false }
+    match opt {
+        .Some(v) => {
+            if (try v.as_null()) is .Ok(_) { false } else { true }
+        }
+        .None => false
+    }
+}
+
+priv fn j_nested_str(c: std.json.Cursor, k1: str, k2: str, fb: str) -> str {
+    let o1 = c.opt_field(k1) catch { std.json.Bad { .. } => return fb.clone() }
+    match o1 {
+        .Some(sub) => j_str(sub, k2, fb)
+        .None => fb.clone()
+    }
+}
+
+/// Extracts GitHub API error message (e.g. "Bad credentials", "API rate limit exceeded").
+pub fn parse_api_error(json_bytes: [u8]) -> str {
+    let c = std.json.Cursor.new(json_bytes)
+    let msg = j_str(c, "message", "")
+    if msg.is_empty() { "Request failed" } else { msg }
+}
+
+/// Parses GET /user or GET /users/{login}.
+pub fn parse_user(json_bytes: [u8]) -> Option<AuthUser> {
+    let c = std.json.Cursor.new(json_bytes)
+    let login = j_str(c, "login", "")
+    if login.is_empty() { return .None }
+    let priv_cnt = j_u64(c, "total_private_repos", j_u64(c, "owned_private_repos", 0u64))
+    .Some(AuthUser {
+        login: move login
+        name: j_str(c, "name", "")
+        bio: j_str(c, "bio", "")
+        company: j_str(c, "company", "")
+        location: j_str(c, "location", "")
+        public_repos: j_u64(c, "public_repos", 0u64)
+        private_repos: priv_cnt
+        followers: j_u64(c, "followers", 0u64)
+        following: j_u64(c, "following", 0u64)
+        html_url: j_str(c, "html_url", "")
+    })
+}
+
+priv fn parse_repo_cursor(c: std.json.Cursor, starred_flag: bool) -> Option<Repo> {
+    let name = j_str(c, "name", "")
+    if name.is_empty() { return .None }
+    let owner = j_nested_str(c, "owner", "login", "")
+    let full = j_str(c, "full_name", if owner.is_empty() { name.clone() } else { "${owner}/${name}" })
+    .Some(Repo {
+        id: j_u64(c, "id", 0u64)
+        name: move name
+        full_name: move full
+        owner: move owner
+        description: j_str(c, "description", "")
+        language: j_str(c, "language", "")
+        default_branch: j_str(c, "default_branch", "main")
+        updated_at: j_str(c, "pushed_at", j_str(c, "updated_at", ""))
+        html_url: j_str(c, "html_url", "")
+        stargazers_count: j_u64(c, "stargazers_count", 0u64)
+        forks_count: j_u64(c, "forks_count", 0u64)
+        open_issues_count: j_u64(c, "open_issues_count", 0u64)
+        is_private: j_bool(c, "private", false)
+        is_fork: j_bool(c, "fork", false)
+        is_archived: j_bool(c, "archived", false)
+        is_starred: starred_flag
+    })
+}
+
+/// Parses GET /user/repos, /users/{u}/repos, or /user/starred JSON arrays.
+pub fn parse_repos(json_bytes: [u8], starred_flag: bool) -> Vec<Repo> {
+    let out: Vec<Repo> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                if parse_repo_cursor(el, starred_flag) is .Some(r) {
+                    out.push(move r)
+                }
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses GET /search/repositories?q=... ("items": [...]).
+pub fn parse_search_repos(json_bytes: [u8]) -> Vec<Repo> {
+    let out: Vec<Repo> = []
+    let c = std.json.Cursor.new(json_bytes)
+    let items_opt = c.opt_field("items") catch { std.json.Bad { .. } => return move out }
+    let .Some(arr) = items_opt else { return move out }
+    loop {
+        let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                if parse_repo_cursor(el, false) is .Some(r) {
+                    out.push(move r)
+                }
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses GET /notifications JSON array.
+pub fn parse_notifications(json_bytes: [u8]) -> Vec<Notification> {
+    let out: Vec<Notification> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let id = j_str(el, "id", "")
+                if id.is_empty() { continue }
+                let s_url = j_nested_str(el, "subject", "url", "")
+                let num = extract_trailing_number(s_url)
+                out.push(Notification {
+                    id: move id
+                    unread: j_bool(el, "unread", false)
+                    reason: j_str(el, "reason", "")
+                    subject_type: j_nested_str(el, "subject", "type", "Issue")
+                    subject_title: j_nested_str(el, "subject", "title", "(no title)")
+                    subject_url: move s_url
+                    repo_full_name: j_nested_str(el, "repository", "full_name", "")
+                    updated_at: j_str(el, "updated_at", "")
+                    issue_number: num
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+priv fn parse_labels(c: std.json.Cursor) -> Vec<str> {
+    let out: Vec<str> = []
+    let lopt = c.opt_field("labels") catch { std.json.Bad { .. } => return move out }
+    let .Some(arr) = lopt else { return move out }
+    loop {
+        let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let nm = j_str(el, "name", "")
+                if !nm.is_empty() && out.len() < 6u64 {
+                    out.push(move nm)
+                }
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+pub fn parse_issue_cursor(c: std.json.Cursor) -> Option<IssueItem> {
+    let num = j_u64(c, "number", 0u64)
+    if num == 0u64 { return .None }
+    let has_pr_obj = j_has_non_null(c, "pull_request")
+    let has_head = j_has_non_null(c, "head")
+    let is_pr = has_pr_obj || has_head
+    let merged = j_bool(c, "merged", false) || j_has_non_null(c, "merged_at")
+    let head_ref = j_nested_str(c, "head", "ref", "")
+    let base_ref = j_nested_str(c, "base", "ref", "")
+    .Some(IssueItem {
+        number: num
+        title: j_str(c, "title", "(untitled)")
+        body: j_str(c, "body", "")
+        state: j_str(c, "state", "open")
+        author: j_nested_str(c, "user", "login", "ghost")
+        created_at: j_str(c, "created_at", "")
+        updated_at: j_str(c, "updated_at", "")
+        comments_count: j_u64(c, "comments", 0u64)
+        is_pr: is_pr
+        is_draft: j_bool(c, "draft", false)
+        is_merged: merged
+        labels: parse_labels(c)
+        html_url: j_str(c, "html_url", "")
+        head_ref: move head_ref
+        base_ref: move base_ref
+        additions: j_u64(c, "additions", 0u64)
+        deletions: j_u64(c, "deletions", 0u64)
+        changed_files: j_u64(c, "changed_files", 0u64)
+    })
+}
+
+/// Parses GET /repos/{o}/{r}/issues or /pulls JSON array.
+pub fn parse_issues(json_bytes: [u8]) -> Vec<IssueItem> {
+    let out: Vec<IssueItem> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                if parse_issue_cursor(el) is .Some(it) {
+                    out.push(move it)
+                }
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses single GET /repos/{o}/{r}/issues/{n} or /pulls/{n}.
+pub fn parse_single_issue(json_bytes: [u8]) -> Option<IssueItem> {
+    let c = std.json.Cursor.new(json_bytes)
+    parse_issue_cursor(c)
+}
+
+/// Parses GET /repos/{o}/{r}/issues/{n}/comments.
+pub fn parse_comments(json_bytes: [u8]) -> Vec<IssueComment> {
+    let out: Vec<IssueComment> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let id = j_u64(el, "id", 0u64)
+                if id == 0u64 { continue }
+                out.push(IssueComment {
+                    id: id
+                    author: j_nested_str(el, "user", "login", "ghost")
+                    body: j_str(el, "body", "")
+                    created_at: j_str(el, "created_at", "")
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses GET /repos/{o}/{r}/pulls/{n}/files.
+pub fn parse_pull_files(json_bytes: [u8]) -> Vec<PullFile> {
+    let out: Vec<PullFile> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let fname = j_str(el, "filename", "")
+                if fname.is_empty() { continue }
+                out.push(PullFile {
+                    filename: move fname
+                    status: j_str(el, "status", "modified")
+                    additions: j_u64(el, "additions", 0u64)
+                    deletions: j_u64(el, "deletions", 0u64)
+                    patch: j_str(el, "patch", "")
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+priv fn split_commit_msg(full: str) -> (str, str) {
+    let nl = full.find("\n") catch { NotFound { .. } => return (full.trim(), "") }
+    let title = full[0u64..nl].clone().trim()
+    let rest = if nl + 1u64 < full.len() { full[(nl + 1u64)..full.len()].clone().trim() } else { "" }
+    (move title, move rest)
+}
+
+/// Parses GET /repos/{o}/{r}/commits JSON array.
+pub fn parse_commits(json_bytes: [u8]) -> Vec<CommitItem> {
+    let out: Vec<CommitItem> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let sha = j_str(el, "sha", "")
+                if sha.is_empty() { continue }
+                let short_sha = if sha.len() >= 7u64 { sha[0u64..7u64].clone() } else { sha.clone() }
+                let full_msg = j_nested_str(el, "commit", "message", "(no message)")
+                let (m_title, m_body) = split_commit_msg(full_msg)
+                let login = j_nested_str(el, "author", "login", "")
+                let author_name = if !login.is_empty() {
+                    move login
+                } else {
+                    let co = el.opt_field("commit") catch { std.json.Bad { .. } => .None }
+                    match co {
+                        .Some(cc) => j_nested_str(cc, "author", "name", "unknown")
+                        .None => "unknown"
+                    }
+                }
+                let date_str = {
+                    let co = el.opt_field("commit") catch { std.json.Bad { .. } => .None }
+                    match co {
+                        .Some(cc) => j_nested_str(cc, "author", "date", "")
+                        .None => ""
+                    }
+                }
+                out.push(CommitItem {
+                    sha: move sha
+                    short_sha: move short_sha
+                    message_title: move m_title
+                    message_body: move m_body
+                    author: move author_name
+                    date: move date_str
+                    html_url: j_str(el, "html_url", "")
+                    additions: 0u64
+                    deletions: 0u64
+                    files: []
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses single GET /repos/{o}/{r}/commits/{sha} including stats and files[].patch.
+pub fn parse_commit_detail(json_bytes: [u8]) -> Option<CommitItem> {
+    let c = std.json.Cursor.new(json_bytes)
+    let sha = j_str(c, "sha", "")
+    if sha.is_empty() { return .None }
+    let short_sha = if sha.len() >= 7u64 { sha[0u64..7u64].clone() } else { sha.clone() }
+    let full_msg = j_nested_str(c, "commit", "message", "(no message)")
+    let (m_title, m_body) = split_commit_msg(full_msg)
+    let login = j_nested_str(c, "author", "login", "")
+    let author_name = if !login.is_empty() {
+        move login
+    } else {
+        let co = c.opt_field("commit") catch { std.json.Bad { .. } => .None }
+        match co {
+            .Some(cc) => j_nested_str(cc, "author", "name", "unknown")
+            .None => "unknown"
+        }
+    }
+    let date_str = {
+        let co = c.opt_field("commit") catch { std.json.Bad { .. } => .None }
+        match co {
+            .Some(cc) => j_nested_str(cc, "author", "date", "")
+            .None => ""
+        }
+    }
+    let adds: u64 = 0u64
+    let dels: u64 = 0u64
+    let st_opt = c.opt_field("stats") catch { std.json.Bad { .. } => .None }
+    if st_opt is .Some(st) {
+        adds = j_u64(st, "additions", 0u64)
+        dels = j_u64(st, "deletions", 0u64)
+    }
+    let files: Vec<PullFile> = []
+    let f_opt = c.opt_field("files") catch { std.json.Bad { .. } => .None }
+    if f_opt is .Some(farr_v) {
+        let farr = farr_v
+        loop {
+            let next = farr.next_elem() catch { std.json.Bad { .. } => break }
+            match next {
+                .Some(el) => {
+                    let fname = j_str(el, "filename", "")
+                    if fname.is_empty() { continue }
+                    files.push(PullFile {
+                        filename: move fname
+                        status: j_str(el, "status", "modified")
+                        additions: j_u64(el, "additions", 0u64)
+                        deletions: j_u64(el, "deletions", 0u64)
+                        patch: j_str(el, "patch", "")
+                    })
+                }
+                .None => break
+            }
+        }
+    }
+    .Some(CommitItem {
+        sha: move sha
+        short_sha: move short_sha
+        message_title: move m_title
+        message_body: move m_body
+        author: move author_name
+        date: move date_str
+        html_url: j_str(c, "html_url", "")
+        additions: adds
+        deletions: dels
+        files: move files
+    })
+}
+
+/// Parses GET /repos/{o}/{r}/actions/runs ("workflow_runs": [...]).
+pub fn parse_workflow_runs(json_bytes: [u8], repo_full: str) -> Vec<WorkflowRun> {
+    let out: Vec<WorkflowRun> = []
+    let c = std.json.Cursor.new(json_bytes)
+    let r_opt = c.opt_field("workflow_runs") catch { std.json.Bad { .. } => return move out }
+    let .Some(arr) = r_opt else { return move out }
+    loop {
+        let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let id = j_u64(el, "id", 0u64)
+                if id == 0u64 { continue }
+                let rfn = j_nested_str(el, "repository", "full_name", repo_full)
+                out.push(WorkflowRun {
+                    id: id
+                    name: j_str(el, "name", "Workflow")
+                    display_title: j_str(el, "display_title", j_str(el, "name", ""))
+                    status: j_str(el, "status", "")
+                    conclusion: j_str(el, "conclusion", "")
+                    branch: j_str(el, "head_branch", "")
+                    event: j_str(el, "event", "")
+                    run_number: j_u64(el, "run_number", 0u64)
+                    created_at: j_str(el, "created_at", "")
+                    updated_at: j_str(el, "updated_at", "")
+                    html_url: j_str(el, "html_url", "")
+                    repo_full_name: move rfn
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses GET /repos/{o}/{r}/actions/runs/{id}/jobs ("jobs": [...]).
+pub fn parse_workflow_jobs(json_bytes: [u8]) -> Vec<WorkflowJob> {
+    let out: Vec<WorkflowJob> = []
+    let c = std.json.Cursor.new(json_bytes)
+    let j_opt = c.opt_field("jobs") catch { std.json.Bad { .. } => return move out }
+    let .Some(arr) = j_opt else { return move out }
+    loop {
+        let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let id = j_u64(el, "id", 0u64)
+                if id == 0u64 { continue }
+                out.push(WorkflowJob {
+                    id: id
+                    name: j_str(el, "name", "Job")
+                    status: j_str(el, "status", "")
+                    conclusion: j_str(el, "conclusion", "")
+                    started_at: j_str(el, "started_at", "")
+                    completed_at: j_str(el, "completed_at", "")
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses GET /repos/{o}/{r}/releases JSON array.
+pub fn parse_releases(json_bytes: [u8]) -> Vec<ReleaseItem> {
+    let out: Vec<ReleaseItem> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let id = j_u64(el, "id", 0u64)
+                if id == 0u64 { continue }
+                let tag = j_str(el, "tag_name", "")
+                let name = j_str(el, "name", tag)
+                out.push(ReleaseItem {
+                    id: id
+                    tag_name: move tag
+                    name: move name
+                    body: j_str(el, "body", "")
+                    author: j_nested_str(el, "author", "login", "")
+                    published_at: j_str(el, "published_at", j_str(el, "created_at", ""))
+                    html_url: j_str(el, "html_url", "")
+                    is_prerelease: j_bool(el, "prerelease", false)
+                    is_draft: j_bool(el, "draft", false)
+                })
+            }
+            .None => break
+        }
+    }
+    move out
+}
+
+/// Parses GET /repos/{o}/{r}/contents/{dir} JSON array (dirs sorted first, then files alphabetically).
+pub fn parse_tree_entries(json_bytes: [u8]) -> Vec<TreeEntry> {
+    let dirs: Vec<TreeEntry> = []
+    let files: Vec<TreeEntry> = []
+    let c = std.json.Cursor.new(json_bytes)
+    loop {
+        let next = c.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(el) => {
+                let name = j_str(el, "name", "")
+                if name.is_empty() { continue }
+                let ty = j_str(el, "type", "file")
+                let is_dir = ty == "dir"
+                let entry = TreeEntry {
+                    name: move name
+                    path: j_str(el, "path", "")
+                    is_dir: is_dir
+                    size_bytes: j_u64(el, "size", 0u64)
+                    html_url: j_str(el, "html_url", "")
+                }
+                if is_dir {
+                    dirs.push(move entry)
+                } else {
+                    files.push(move entry)
+                }
+            }
+            .None => break
+        }
+    }
+    let i: u64 = 0u64
+    while i < files.len() {
+        dirs.push(TreeEntry {
+            name: files[i].name.clone()
+            path: files[i].path.clone()
+            is_dir: false
+            size_bytes: files[i].size_bytes
+            html_url: files[i].html_url.clone()
+        })
+        i += 1u64
+    }
+    move dirs
+}
+
+/// Parses GET /repos/{o}/{r}/readme or /contents/{file} and base64-decodes the text.
+pub fn parse_file_content(json_bytes: [u8]) -> Option<FileContent> {
+    let c = std.json.Cursor.new(json_bytes)
+    let name = j_str(c, "name", "")
+    if name.is_empty() { return .None }
+    let raw_b64 = j_str(c, "content", "")
+    let enc = j_str(c, "encoding", "")
+    let decoded = if enc == "base64" {
+        decode_base64(raw_b64)
+    } else {
+        move raw_b64
+    }
+    .Some(FileContent {
+        name: move name
+        path: j_str(c, "path", "")
+        size_bytes: j_u64(c, "size", 0u64)
+        text: move decoded
+        html_url: j_str(c, "html_url", "")
+    })
+}
+
+/// Parses POST https://github.com/login/device/code response.
+pub fn parse_device_start(json_bytes: [u8]) -> Option<DeviceAuthStart> {
+    let c = std.json.Cursor.new(json_bytes)
+    let dc = j_str(c, "device_code", "")
+    let uc = j_str(c, "user_code", "")
+    if dc.is_empty() || uc.is_empty() { return .None }
+    .Some(DeviceAuthStart {
+        device_code: move dc
+        user_code: move uc
+        verification_uri: j_str(c, "verification_uri", "https://github.com/login/device")
+        interval_sec: j_u64(c, "interval", 5u64).to_u32()
+        expires_in: j_u64(c, "expires_in", 900u64).to_u32()
+    })
+}
+
+/// Parses POST https://github.com/login/oauth/access_token response.
+pub fn parse_device_poll(json_bytes: [u8]) -> DevicePollResult {
+    let c = std.json.Cursor.new(json_bytes)
+    DevicePollResult {
+        access_token: j_str(c, "access_token", "")
+        error: j_str(c, "error", "")
+        error_description: j_str(c, "error_description", "")
+    }
+}

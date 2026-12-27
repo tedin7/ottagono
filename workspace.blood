@@ -1,0 +1,3 @@
+Workspace {
+    members: ["ottagono_core", "ottagono_android"]
+}

@@ -1,0 +1,1141 @@
+/// Android NativeActivity entrypoints, async 8-slot GitHub REST scheduler, and ETag disk cache for Ottagono.
+namespace ottagono_android
+
+extern service OttagonoHost {
+    fn get_insets(@ptr mut out_ltrb: [f32]) = "ottagono_host_get_insets"
+    fn set_light_bars(light: u32) = "ottagono_host_set_light_bars"
+    fn now_unix_sec() -> u64 = "ottagono_host_now_unix_sec"
+    fn open_url(url: [u8]) -> u32 = "ottagono_host_open_url"
+    fn open_app_settings() -> u32 = "ottagono_host_open_app_settings"
+    fn take_launch_url(mut out: [u8], mut need: u64) -> u64 = "ottagono_host_take_launch_url"
+    fn clipboard_get(mut out: [u8], mut need: u64) -> u64 = "ottagono_host_clipboard_get"
+    fn clipboard_set(text: [u8]) -> u32 = "ottagono_host_clipboard_set"
+    fn storage_read(key: [u8], mut out: [u8], mut need: u64) -> u64 = "ottagono_host_storage_read"
+    fn storage_write(key: [u8], data: [u8]) -> u32 = "ottagono_host_storage_write"
+    fn storage_delete(key: [u8]) -> u32 = "ottagono_host_storage_delete"
+    fn http_start(slot: u32, method_id: u32, url: [u8], token: [u8], etag: [u8], body: [u8]) -> u32 = "ottagono_host_http_start"
+    fn http_status(slot: u32) -> u32 = "ottagono_host_http_status"
+    fn http_meta(slot: u32, @ptr mut out_meta4: [u32]) = "ottagono_host_http_meta"
+    fn http_take_body(slot: u32, mut out: [u8], mut need: u64) -> u64 = "ottagono_host_http_take_body"
+    fn http_take_etag(slot: u32, mut out: [u8], mut need: u64) -> u64 = "ottagono_host_http_take_etag"
+}
+
+// HTTP slot tags so each concurrent slot knows how to decode its response cleanly
+@derive(Copy, Eq)
+enum SlotKind {
+    Idle
+    User
+    Repos
+    Starred
+    Inbox
+    Search
+    RepoMeta
+    Readme
+    Tree
+    File
+    Issues
+    IssueSingle
+    IssueComments
+    PullFiles
+    Commits
+    CommitDetail
+    RepoRuns
+    RepoReleases
+    HubRuns
+    RunJobs
+    ProfileUser
+    ProfileRepos
+    Mutation
+    DeviceStart
+    DevicePoll
+}
+
+struct SlotInfo {
+    kind: SlotKind = .Idle
+    cache_key: str = ""
+    repo_ctx: str = ""
+    active: bool = false
+}
+
+struct App {
+    state: State
+    surface: ui.android.Surface<Msg>
+    slots: Vec<SlotInfo>
+    repos_page: u32 = 1u32
+    repos_force: bool = false
+    starred_page: u32 = 1u32
+    hub_fetch_idx: u64 = 0u64
+    dirty: bool = false
+}
+
+priv fn make_slots() -> Vec<SlotInfo> {
+    let v: Vec<SlotInfo> = []
+    let i: u64 = 0u64
+    while i < 8u64 {
+        v.push(SlotInfo {})
+        i += 1u64
+    }
+    move v
+}
+
+// --- Storage & Clipboard Helpers ---
+
+priv fn read_storage_str(key: str) -> str needs { OttagonoHost } {
+    let kb = std.bytes.of_str(key)
+    let empty: Vec<u8> = []
+    let need: u64 = 0u64
+    let _ = OttagonoHost.storage_read(kb.view_of(), mut empty.items.slice_mut(0u64, 0u64), mut need)
+    if need == 0u64 || need > 4_194_304u64 { return "" }
+    let buf = Vec.filled<u8>(need, 0u8)
+    let got = OttagonoHost.storage_read(kb.view_of(), mut buf.items.slice_mut(0u64, need), mut need)
+    if got != need { return "" }
+    if (try std.text.from_utf8_slice(buf.view_of())) is .Ok(s) { s } else { "" }
+}
+
+priv fn write_storage_bytes(key: str, data: [u8]) needs { OttagonoHost } {
+    let kb = std.bytes.of_str(key)
+    let _ = OttagonoHost.storage_write(kb.view_of(), data)
+}
+
+priv fn write_storage_str(key: str, text: str) needs { OttagonoHost } {
+    let db = std.bytes.of_str(text)
+    write_storage_bytes(key, db.view_of())
+}
+
+priv fn delete_storage(key: str) needs { OttagonoHost } {
+    let kb = std.bytes.of_str(key)
+    let _ = OttagonoHost.storage_delete(kb.view_of())
+}
+
+priv fn read_clipboard_str() -> str needs { OttagonoHost } {
+    let empty: Vec<u8> = []
+    let need: u64 = 0u64
+    let _ = OttagonoHost.clipboard_get(mut empty.items.slice_mut(0u64, 0u64), mut need)
+    if need == 0u64 || need > 65_536u64 { return "" }
+    let buf = Vec.filled<u8>(need, 0u8)
+    let got = OttagonoHost.clipboard_get(mut buf.items.slice_mut(0u64, need), mut need)
+    if got != need { return "" }
+    if (try std.text.from_utf8_slice(buf.view_of())) is .Ok(s) { s } else { "" }
+}
+
+priv fn take_launch_url_str() -> str needs { OttagonoHost } {
+    let empty: Vec<u8> = []
+    let need: u64 = 0u64
+    let _ = OttagonoHost.take_launch_url(mut empty.items.slice_mut(0u64, 0u64), mut need)
+    if need == 0u64 || need > 2048u64 { return "" }
+    let buf = Vec.filled<u8>(need, 0u8)
+    let got = OttagonoHost.take_launch_url(mut buf.items.slice_mut(0u64, need), mut need)
+    if got != need { return "" }
+    if (try std.text.from_utf8_slice(buf.view_of())) is .Ok(s) { s } else { "" }
+}
+
+priv fn route_github_url(mut app: App, raw_url: str) -> bool needs { OttagonoHost } {
+    let target = ottagono_core.parse_github_url(raw_url)
+    let has_tok = !app.state.token.is_empty()
+    match target {
+        .None => false
+        .User { login } => {
+            app.state.profile_login = login.clone()
+            app.state.profile_user = .None
+            app.state.profile_repos = []
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .UserProfile
+            start_req(mut app, 4u32, .ProfileUser, 0u32, "https://api.github.com/users/${login}", "", login.clone(), "", has_tok, true)
+            start_req(mut app, 5u32, .ProfileRepos, 0u32, "https://api.github.com/users/${login}/repos?sort=pushed&per_page=60", "", login, "", has_tok, true)
+            app.state.toast_text = "Opened @${app.state.profile_login}"
+            true
+        }
+        .Repo { full_name } => {
+            app.state.cur_repo_full = full_name.clone()
+            app.state.cur_repo = .None
+            app.state.cur_repo_starred = is_repo_starred_locally(app.state, full_name)
+            app.state.repo_sub = .Readme
+            app.state.readme_blocks = []
+            app.state.readme_loaded = false
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .RepoDetail
+            kick_repo_sub(mut app, full_name, .Readme)
+            app.state.toast_text = "Opened ${app.state.cur_repo_full}"
+            true
+        }
+        .RepoCode { full_name, path } => {
+            app.state.cur_repo_full = full_name.clone()
+            app.state.cur_repo = .None
+            app.state.repo_sub = .Code
+            app.state.code_path = path.clone()
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .RepoDetail
+            kick_repo_sub(mut app, full_name, .Code)
+            true
+        }
+        .RepoFile { full_name, path } => {
+            app.state.cur_repo_full = full_name.clone()
+            app.state.cur_file = .None
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .FileViewer
+            start_req(mut app, 5u32, .File, 0u32, "https://api.github.com/repos/${full_name}/contents/${path}", "", full_name, "", has_tok, true)
+            true
+        }
+        .RepoCiRel { full_name } => {
+            app.state.cur_repo_full = full_name.clone()
+            app.state.cur_repo = .None
+            app.state.repo_sub = .CiRel
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .RepoDetail
+            kick_repo_sub(mut app, full_name, .CiRel)
+            true
+        }
+        .Issue { full_name, number, is_pr } => {
+            app.state.cur_issue_repo = full_name.clone()
+            app.state.cur_issue = .None
+            app.state.issue_comments = []
+            app.state.pr_files = []
+            app.state.issue_sub = .Conversation
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .IssueDetail
+            let ep = if is_pr { "pulls" } else { "issues" }
+            start_req(mut app, 4u32, .IssueSingle, 0u32, "https://api.github.com/repos/${full_name}/${ep}/${number}", "", full_name.clone(), "", has_tok, true)
+            start_req(mut app, 5u32, .IssueComments, 0u32, "https://api.github.com/repos/${full_name}/issues/${number}/comments?per_page=40", "", full_name.clone(), "", has_tok, true)
+            if is_pr {
+                start_req(mut app, 6u32, .PullFiles, 0u32, "https://api.github.com/repos/${full_name}/pulls/${number}/files?per_page=30", "", full_name, "", has_tok, true)
+            }
+            true
+        }
+        .Commit { full_name, sha } => {
+            app.state.cur_repo_full = full_name.clone()
+            app.state.cur_commit = .None
+            app.state.nav_stack.push(app.state.screen)
+            app.state.screen = .CommitDetail
+            start_req(mut app, 5u32, .CommitDetail, 0u32, "https://api.github.com/repos/${full_name}/commits/${sha}", "", full_name, "", has_tok, true)
+            true
+        }
+    }
+}
+
+priv fn load_pinned_repos(mut s: State) needs { OttagonoHost } {
+    let raw = read_storage_str("pinned_repos.dat")
+    if raw.is_empty() { return }
+    let lines = raw.lines()
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ln = lines[i].trim()
+        if !ln.is_empty() { s.pinned_repos.push(move ln) }
+        i += 1u64
+    }
+}
+
+priv fn save_pinned_repos(s: State) needs { OttagonoHost } {
+    let b = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < s.pinned_repos.len() {
+        if i > 0u64 { b.push_byte(10u8) }
+        b.push_str(s.pinned_repos[i])
+        i += 1u64
+    }
+    if (try b.to_str()) is .Ok(txt) {
+        write_storage_str("pinned_repos.dat", txt)
+    }
+}
+
+priv fn refresh_insets(mut s: State) needs { OttagonoHost } {
+    let ltrb: [f32; 4] = [0.0, 42.0, 0.0, 26.0]
+    OttagonoHost.get_insets(mut ltrb)
+    if ltrb[1u64] >= 0.0 && ltrb[1u64] < 200.0 { s.inset_top = ltrb[1u64] }
+    if ltrb[3u64] >= 0.0 && ltrb[3u64] < 200.0 { s.inset_bottom = ltrb[3u64] }
+    s.now_unix_sec = OttagonoHost.now_unix_sec()
+}
+
+// --- Async HTTP Launcher with Automatic ETag Lookup ---
+
+priv fn recount_busy(mut app: App) {
+    let c: u32 = 0u32
+    let i: u64 = 0u64
+    while i < app.slots.len() {
+        if app.slots[i].active { c += 1u32 }
+        i += 1u64
+    }
+    app.state.busy_count = c
+}
+
+priv fn start_req(
+    mut app: App,
+    slot: u32,
+    kind: SlotKind,
+    method_id: u32,
+    url: str,
+    cache_key: str,
+    repo_ctx: str,
+    body_json: str,
+    use_token: bool,
+    force_no_etag: bool,
+) needs { OttagonoHost } {
+    let etag = if method_id == 0u32 && !force_no_etag && !cache_key.is_empty() {
+        read_storage_str("${cache_key}.etag")
+    } else {
+        ""
+    }
+    let tok = if use_token { app.state.token.clone() } else { "" }
+    let ub = std.bytes.of_str(url)
+    let tb = std.bytes.of_str(tok)
+    let eb = std.bytes.of_str(etag)
+    let bb = std.bytes.of_str(body_json)
+    let rc = OttagonoHost.http_start(slot, method_id, ub.view_of(), tb.view_of(), eb.view_of(), bb.view_of())
+    let si = slot.to_u64()
+    if rc == 1u32 && si < app.slots.len() {
+        app.slots[si].kind = kind
+        app.slots[si].cache_key = cache_key.clone()
+        app.slots[si].repo_ctx = repo_ctx.clone()
+        app.slots[si].active = true
+        recount_busy(mut app)
+    }
+}
+
+priv fn append_repos(mut dst: Vec<ottagono_core.Repo>, src: [ottagono_core.Repo]) {
+    let i: u64 = 0u64
+    while i < src.len() {
+        let r = src[i]
+        dst.push(ottagono_core.Repo {
+            id: r.id, name: r.name.clone(), full_name: r.full_name.clone(), owner: r.owner.clone(),
+            description: r.description.clone(), language: r.language.clone(), default_branch: r.default_branch.clone(),
+            updated_at: r.updated_at.clone(), html_url: r.html_url.clone(),
+            stargazers_count: r.stargazers_count, forks_count: r.forks_count, open_issues_count: r.open_issues_count,
+            is_private: r.is_private, is_fork: r.is_fork, is_archived: r.is_archived, is_starred: r.is_starred
+        })
+        i += 1u64
+    }
+}
+
+priv fn load_cached_bootstrap(mut app: App) needs { OttagonoHost } {
+    let cu = read_storage_str("cache_user.json")
+    if !cu.is_empty() {
+        if ottagono_core.parse_user(std.bytes.of_str(cu).view_of()) is .Some(u) {
+            app.state.auth_user = .Some(move u)
+        }
+    }
+    // Load all cached repo pages (p1..p10)
+    let all_r: Vec<ottagono_core.Repo> = []
+    let p: u32 = 1u32
+    while p <= 10u32 {
+        let cr = read_storage_str("cache_repos_p${p}.json")
+        if cr.is_empty() { break }
+        let rs = ottagono_core.parse_repos(std.bytes.of_str(cr).view_of(), false)
+        if rs.is_empty() { break }
+        append_repos(mut all_r, rs.view_of())
+        if rs.len() < 100u64 { break }
+        p += 1u32
+    }
+    if !all_r.is_empty() {
+        app.state.repos = move all_r
+    }
+    let cs = read_storage_str("cache_starred_p1.json")
+    if !cs.is_empty() {
+        app.state.starred_repos = ottagono_core.parse_repos(std.bytes.of_str(cs).view_of(), true)
+    }
+    if !app.state.token.is_empty() {
+        let ci = read_storage_str("cache_inbox.json")
+        if !ci.is_empty() {
+            app.state.notifications = ottagono_core.parse_notifications(std.bytes.of_str(ci).view_of())
+        }
+    }
+    rebuild_lists(mut app.state)
+}
+
+priv fn repos_page_url(app: App, page: u32) -> str {
+    if !app.state.token.is_empty() {
+        "https://api.github.com/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member&page=${page}"
+    } else {
+        "https://api.github.com/users/${app.state.browse_user}/repos?sort=pushed&per_page=100&page=${page}"
+    }
+}
+
+priv fn starred_page_url(app: App, page: u32) -> str {
+    if !app.state.token.is_empty() {
+        "https://api.github.com/user/starred?per_page=100&page=${page}"
+    } else {
+        "https://api.github.com/users/${app.state.browse_user}/starred?per_page=100&page=${page}"
+    }
+}
+
+priv fn kick_refresh_all(mut app: App, force: bool) needs { OttagonoHost } {
+    let has_tok = !app.state.token.is_empty()
+    let handle = app.state.browse_user.clone()
+    let user_url = if has_tok {
+        "https://api.github.com/user"
+    } else {
+        "https://api.github.com/users/${handle}"
+    }
+    app.repos_page = 1u32
+    app.repos_force = force
+    app.starred_page = 1u32
+    app.state.inbox_error = ""
+
+    let r_url = repos_page_url(app, 1u32)
+    let s_url = starred_page_url(app, 1u32)
+
+    start_req(mut app, 0u32, .User, 0u32, user_url, "cache_user", "", "", has_tok, force)
+    start_req(mut app, 1u32, .Repos, 0u32, r_url, "cache_repos_p1", "", "", has_tok, force)
+    start_req(mut app, 2u32, .Starred, 0u32, s_url, "cache_starred_p1", "", "", has_tok, force)
+    if has_tok {
+        start_req(mut app, 3u32, .Inbox, 0u32, "https://api.github.com/notifications?all=true&per_page=50", "cache_inbox", "", "", true, force)
+    }
+}
+
+priv fn kick_hub_actions(mut app: App) needs { OttagonoHost } {
+    app.state.hub_runs = []
+    app.hub_fetch_idx = 0u64
+    if !app.state.repos.is_empty() {
+        let rfn = app.state.repos[0u64].full_name.clone()
+        let url = "https://api.github.com/repos/${rfn}/actions/runs?per_page=6"
+        start_req(mut app, 6u32, .HubRuns, 0u32, url, "", rfn, "", !app.state.token.is_empty(), true)
+    }
+}
+
+priv fn kick_repo_sub(mut app: App, full_name: str, sub: RepoSubTab) needs { OttagonoHost } {
+    let has_tok = !app.state.token.is_empty()
+    if app.state.cur_repo is .None {
+        start_req(mut app, 4u32, .RepoMeta, 0u32, "https://api.github.com/repos/${full_name}", "", full_name.clone(), "", has_tok, true)
+    }
+    match sub {
+        .Readme => {
+            start_req(mut app, 5u32, .Readme, 0u32, "https://api.github.com/repos/${full_name}/readme", "", full_name.clone(), "", has_tok, true)
+        }
+        .Code => {
+            let p = app.state.code_path.clone()
+            let url = if p.is_empty() {
+                "https://api.github.com/repos/${full_name}/contents"
+            } else {
+                "https://api.github.com/repos/${full_name}/contents/${p}"
+            }
+            start_req(mut app, 5u32, .Tree, 0u32, url, "", full_name.clone(), "", has_tok, true)
+        }
+        .Issues => {
+            let st = if app.state.issue_closed_only { "closed" } else { "open" }
+            start_req(mut app, 5u32, .Issues, 0u32, "https://api.github.com/repos/${full_name}/issues?state=${st}&per_page=40", "", full_name.clone(), "", has_tok, true)
+        }
+        .Commits => {
+            start_req(mut app, 5u32, .Commits, 0u32, "https://api.github.com/repos/${full_name}/commits?per_page=30", "", full_name.clone(), "", has_tok, true)
+        }
+        .CiRel => {
+            start_req(mut app, 5u32, .RepoRuns, 0u32, "https://api.github.com/repos/${full_name}/actions/runs?per_page=15", "", full_name.clone(), "", has_tok, true)
+            start_req(mut app, 6u32, .RepoReleases, 0u32, "https://api.github.com/repos/${full_name}/releases?per_page=10", "", full_name.clone(), "", has_tok, true)
+        }
+    }
+}
+
+priv fn handle_http_response(
+    mut app: App,
+    kind: SlotKind,
+    http_code: u32,
+    cache_key: str,
+    repo_ctx: str,
+    etag: str,
+    body: [u8],
+) needs { OttagonoHost } {
+    if http_code == 304u32 {
+        if kind == .Repos {
+            // Page unchanged on GitHub; restore cached page into live list (in case earlier page returned 200 and reset list)
+            let cached = read_storage_str("cache_repos_p${app.repos_page}.json")
+            let page_items = if !cached.is_empty() { ottagono_core.parse_repos(std.bytes.of_str(cached).view_of(), false) } else { [] }
+            if app.repos_page == 1u32 {
+                if !page_items.is_empty() {
+                    app.state.repos = move page_items
+                }
+            } else if !page_items.is_empty() {
+                append_repos(mut app.state.repos, page_items.view_of())
+            }
+            rebuild_lists(mut app.state)
+            let cur_page_len = {
+                let c2 = read_storage_str("cache_repos_p${app.repos_page}.json")
+                if !c2.is_empty() { ottagono_core.parse_repos(std.bytes.of_str(c2).view_of(), false).len() } else { 0u64 }
+            }
+            if cur_page_len == 100u64 && app.repos_page < 10u32 {
+                app.repos_page += 1u32
+                let nxt = repos_page_url(app, app.repos_page)
+                start_req(mut app, 1u32, .Repos, 0u32, nxt, "cache_repos_p${app.repos_page}", "", "", !app.state.token.is_empty(), app.repos_force)
+            } else if app.state.hub_runs.is_empty() && !app.state.repos.is_empty() {
+                kick_hub_actions(mut app)
+            }
+        }
+        app.state.toast_text = "Up to date (304 ETag · 0 quota used)"
+        return
+    }
+    if http_code >= 400u32 {
+        let msg = ottagono_core.parse_api_error(body)
+        if kind == .Inbox {
+            app.state.inbox_error = "HTTP ${http_code}: ${msg}"
+            return
+        }
+        if kind == .Readme && http_code == 404u32 {
+            app.state.readme_loaded = true
+            app.state.readme_blocks = []
+            return
+        }
+        if kind == .HubRuns && (http_code == 404u32 || http_code == 403u32) {
+            app.hub_fetch_idx += 1u64
+            let max_scan = if app.state.repos.len() < 8u64 { app.state.repos.len() } else { 8u64 }
+            if app.hub_fetch_idx < max_scan {
+                let next_repo = app.state.repos[app.hub_fetch_idx].full_name.clone()
+                let url = "https://api.github.com/repos/${next_repo}/actions/runs?per_page=5"
+                start_req(mut app, 6u32, .HubRuns, 0u32, url, "", next_repo, "", !app.state.token.is_empty(), true)
+            }
+            return
+        }
+        app.state.error_banner = "GitHub HTTP ${http_code}: ${msg}"
+        return
+    }
+
+    // Persist ETag & JSON cache for main collections
+    if !cache_key.is_empty() && !body.is_empty() {
+        write_storage_bytes("${cache_key}.json", body)
+        if !etag.is_empty() {
+            write_storage_str("${cache_key}.etag", etag)
+        }
+    }
+
+    match kind {
+        .Idle => {}
+        .User => {
+            if ottagono_core.parse_user(body) is .Some(u) {
+                app.state.browse_user = u.login.clone()
+                app.state.handle_draft = u.login.clone()
+                app.state.auth_user = .Some(move u)
+                app.state.error_banner = ""
+            }
+        }
+        .Repos => {
+            let rs = ottagono_core.parse_repos(body, false)
+            let page_len = rs.len()
+            if app.repos_page == 1u32 {
+                app.state.repos = move rs
+            } else {
+                append_repos(mut app.state.repos, rs.view_of())
+            }
+            rebuild_lists(mut app.state)
+            if page_len == 100u64 && app.repos_page < 10u32 {
+                app.repos_page += 1u32
+                app.state.toast_text = "Syncing repositories (${app.state.repos.len()}...)..."
+                let nxt = repos_page_url(app, app.repos_page)
+                start_req(mut app, 1u32, .Repos, 0u32, nxt, "cache_repos_p${app.repos_page}", "", "", !app.state.token.is_empty(), app.repos_force)
+            } else {
+                // Clean any stale extra cache pages beyond the final page
+                let clean_p = app.repos_page + 1u32
+                while clean_p <= 10u32 {
+                    delete_storage("cache_repos_p${clean_p}.json")
+                    delete_storage("cache_repos_p${clean_p}.etag")
+                    clean_p += 1u32
+                }
+                app.state.toast_text = "Synced all ${app.state.repos.len()} repositories"
+                // Auto-populate Actions CI hub from top recently-pushed repos
+                if app.state.hub_runs.is_empty() && !app.state.repos.is_empty() {
+                    kick_hub_actions(mut app)
+                }
+            }
+        }
+        .Starred => {
+            let st = ottagono_core.parse_repos(body, true)
+            let slen = st.len()
+            if app.starred_page == 1u32 {
+                app.state.starred_repos = move st
+            } else {
+                append_repos(mut app.state.starred_repos, st.view_of())
+            }
+            rebuild_lists(mut app.state)
+            if slen == 100u64 && app.starred_page < 5u32 {
+                app.starred_page += 1u32
+                let nxt = starred_page_url(app, app.starred_page)
+                start_req(mut app, 2u32, .Starred, 0u32, nxt, "cache_starred_p${app.starred_page}", "", "", !app.state.token.is_empty(), true)
+            }
+        }
+        .Inbox => {
+            app.state.inbox_error = ""
+            let ns = ottagono_core.parse_notifications(body)
+            app.state.notifications = move ns
+            rebuild_lists(mut app.state)
+        }
+        .Search => {
+            app.state.search_results = ottagono_core.parse_search_repos(body)
+        }
+        .RepoMeta => {
+            let one = ottagono_core.parse_repos(body, false)
+            let _ = one
+            // Single repo JSON object
+            let arr = std.bytes.Bytes.new()
+            arr.push_byte(91u8)
+            arr.push_bytes(body)
+            arr.push_byte(93u8)
+            let parsed = ottagono_core.parse_repos(arr.view_of(), false)
+            if !parsed.is_empty() {
+                let r = parsed[0u64]
+                app.state.cur_repo = .Some(ottagono_core.Repo {
+                    id: r.id, name: r.name.clone(), full_name: r.full_name.clone(), owner: r.owner.clone(),
+                    description: r.description.clone(), language: r.language.clone(), default_branch: r.default_branch.clone(),
+                    updated_at: r.updated_at.clone(), html_url: r.html_url.clone(),
+                    stargazers_count: r.stargazers_count, forks_count: r.forks_count, open_issues_count: r.open_issues_count,
+                    is_private: r.is_private, is_fork: r.is_fork, is_archived: r.is_archived, is_starred: r.is_starred
+                })
+            }
+        }
+        .Readme => {
+            app.state.readme_loaded = true
+            if ottagono_core.parse_file_content(body) is .Some(fc) {
+                app.state.readme_blocks = ottagono_core.parse_markdown_blocks(fc.text, 70u64)
+            } else {
+                app.state.readme_blocks = []
+            }
+        }
+        .Tree => {
+            app.state.tree_entries = ottagono_core.parse_tree_entries(body)
+        }
+        .File => {
+            app.state.cur_file = ottagono_core.parse_file_content(body)
+        }
+        .Issues => {
+            app.state.repo_issues = ottagono_core.parse_issues(body)
+        }
+        .IssueSingle => {
+            app.state.cur_issue = ottagono_core.parse_single_issue(body)
+        }
+        .IssueComments => {
+            app.state.issue_comments = ottagono_core.parse_comments(body)
+        }
+        .PullFiles => {
+            app.state.pr_files = ottagono_core.parse_pull_files(body)
+        }
+        .Commits => {
+            app.state.repo_commits = ottagono_core.parse_commits(body)
+        }
+        .CommitDetail => {
+            app.state.cur_commit = ottagono_core.parse_commit_detail(body)
+        }
+        .RepoRuns => {
+            app.state.repo_runs = ottagono_core.parse_workflow_runs(body, repo_ctx)
+        }
+        .RepoReleases => {
+            app.state.repo_releases = ottagono_core.parse_releases(body)
+        }
+        .HubRuns => {
+            let runs = ottagono_core.parse_workflow_runs(body, repo_ctx)
+            let i: u64 = 0u64
+            while i < runs.len() && app.state.hub_runs.len() < 24u64 {
+                let r = runs[i]
+                app.state.hub_runs.push(ottagono_core.WorkflowRun {
+                    id: r.id, name: r.name.clone(), display_title: r.display_title.clone(),
+                    status: r.status.clone(), conclusion: r.conclusion.clone(), branch: r.branch.clone(),
+                    event: r.event.clone(), run_number: r.run_number, created_at: r.created_at.clone(),
+                    updated_at: r.updated_at.clone(), html_url: r.html_url.clone(), repo_full_name: r.repo_full_name.clone()
+                })
+                i += 1u64
+            }
+            // Fetch up to first 8 active repos sequentially on slot 6
+            app.hub_fetch_idx += 1u64
+            let max_scan = if app.state.repos.len() < 8u64 { app.state.repos.len() } else { 8u64 }
+            if app.hub_fetch_idx < max_scan {
+                let next_repo = app.state.repos[app.hub_fetch_idx].full_name.clone()
+                let url = "https://api.github.com/repos/${next_repo}/actions/runs?per_page=5"
+                start_req(mut app, 6u32, .HubRuns, 0u32, url, "", next_repo, "", !app.state.token.is_empty(), true)
+            }
+        }
+        .RunJobs => {
+            app.state.selected_run_jobs = ottagono_core.parse_workflow_jobs(body)
+        }
+        .ProfileUser => {
+            app.state.profile_user = ottagono_core.parse_user(body)
+        }
+        .ProfileRepos => {
+            app.state.profile_repos = ottagono_core.parse_repos(body, false)
+        }
+        .Mutation => {
+            app.state.toast_text = "Action completed (HTTP ${http_code})"
+            if app.state.screen == .RepoDetail && app.state.repo_sub == .Issues && !app.state.cur_repo_full.is_empty() {
+                kick_repo_sub(mut app, app.state.cur_repo_full.clone(), .Issues)
+            }
+            // Refresh current issue if we commented, toggled state, approved, or merged
+            if app.state.screen == .IssueDetail {
+                if app.state.cur_issue is .Some(it) && !app.state.cur_issue_repo.is_empty() {
+                    let full = app.state.cur_issue_repo.clone()
+                    let num = it.number
+                    let ep = if it.is_pr { "pulls" } else { "issues" }
+                    start_req(mut app, 4u32, .IssueSingle, 0u32, "https://api.github.com/repos/${full}/${ep}/${num}", "", full.clone(), "", true, true)
+                    start_req(mut app, 5u32, .IssueComments, 0u32, "https://api.github.com/repos/${full}/issues/${num}/comments?per_page=40", "", full, "", true, true)
+                }
+            }
+        }
+        .DeviceStart => {
+            if ottagono_core.parse_device_start(body) is .Some(da) {
+                let code = da.user_code.clone()
+                let uri = da.verification_uri.clone()
+                let cb = std.bytes.of_str(code)
+                let _ = OttagonoHost.clipboard_set(cb.view_of())
+                let ub = std.bytes.of_str(uri)
+                let _ = OttagonoHost.open_url(ub.view_of())
+                app.state.device_auth = .Some(move da)
+                app.state.device_polling = true
+                app.state.device_next_poll_ns = 0u64
+                app.state.toast_text = "Code copied — approve in browser"
+            } else {
+                app.state.error_banner = "Device flow start failed: check Client ID & Device Flow toggle"
+            }
+        }
+        .DevicePoll => {
+            let pr = ottagono_core.parse_device_poll(body)
+            if !pr.access_token.is_empty() {
+                app.state.token = pr.access_token.clone()
+                write_storage_str("auth_token.dat", pr.access_token)
+                app.state.device_polling = false
+                app.state.device_auth = .None
+                app.state.toast_text = "Signed in via OAuth Device Flow!"
+                kick_refresh_all(mut app, true)
+            } else if pr.error == "authorization_pending" || pr.error == "slow_down" {
+                // Keep polling on interval
+            } else if !pr.error.is_empty() {
+                app.state.device_polling = false
+                app.state.error_banner = "Device login: ${pr.error}"
+            }
+        }
+    }
+}
+
+priv fn poll_http_slots(mut app: App, now_ns: u64) -> bool needs { OttagonoHost } {
+    let changed = false
+    let i: u32 = 0u32
+    while i < 8u32 {
+        let si = i.to_u64()
+        if app.slots[si].active {
+            let st = OttagonoHost.http_status(i)
+            if st == 2u32 || st == 3u32 {
+                let kind = app.slots[si].kind
+                let ckey = app.slots[si].cache_key.clone()
+                let rctx = app.slots[si].repo_ctx.clone()
+                app.slots[si].active = false
+                app.slots[si].kind = .Idle
+                recount_busy(mut app)
+                changed = true
+
+                if st == 3u32 {
+                    let empty: Vec<u8> = []
+                    let need: u64 = 0u64
+                    let _ = OttagonoHost.http_take_body(i, mut empty.items.slice_mut(0u64, 0u64), mut need)
+                    app.state.error_banner = "Network error — check internet connection"
+                } else {
+                    let meta: [u32; 4] = [0u32, 0xFFFFFFFFu32, 0u32, 0u32]
+                    OttagonoHost.http_meta(i, mut meta)
+                    let http_code = meta[0u64]
+                    if meta[1u64] != 0xFFFFFFFFu32 { app.state.rate_remaining = meta[1u64] }
+                    if meta[2u64] > 0u32 { app.state.rate_limit = meta[2u64] }
+
+                    // Read ETag
+                    let etag_str = {
+                        let eb: Vec<u8> = []
+                        let en: u64 = 0u64
+                        let _ = OttagonoHost.http_take_etag(i, mut eb.items.slice_mut(0u64, 0u64), mut en)
+                        if en > 0u64 && en < 256u64 {
+                            let buf = Vec.filled<u8>(en, 0u8)
+                            let got = OttagonoHost.http_take_etag(i, mut buf.items.slice_mut(0u64, en), mut en)
+                            if got == en {
+                                if (try std.text.from_utf8_slice(buf.view_of())) is .Ok(es) { es } else { "" }
+                            } else { "" }
+                        } else { "" }
+                    }
+
+                    // Read body bytes
+                    let need: u64 = 0u64
+                    let empty: Vec<u8> = []
+                    let _ = OttagonoHost.http_take_body(i, mut empty.items.slice_mut(0u64, 0u64), mut need)
+                    if need > 0u64 && need <= 4_194_304u64 {
+                        let buf = Vec.filled<u8>(need, 0u8)
+                        let got = OttagonoHost.http_take_body(i, mut buf.items.slice_mut(0u64, need), mut need)
+                        if got > 0u64 {
+                            handle_http_response(mut app, kind, http_code, ckey, rctx, etag_str, buf.view_of())
+                        }
+                    } else {
+                        handle_http_response(mut app, kind, http_code, ckey, rctx, etag_str, empty.view_of())
+                    }
+                }
+            }
+        }
+        i += 1u32
+    }
+
+    // Periodic OAuth Device Flow polling every ~6s
+    if app.state.device_polling && !app.slots[7u64].active {
+        if app.state.device_next_poll_ns == 0u64 {
+            app.state.device_next_poll_ns = now_ns + 6_000_000_000u64
+        } else if now_ns >= app.state.device_next_poll_ns {
+            app.state.device_next_poll_ns = now_ns + 6_000_000_000u64
+            if app.state.device_auth is .Some(da) {
+                let cid = ottagono_core.json_escape_string(app.state.device_client_id.trim())
+                let dc = ottagono_core.json_escape_string(da.device_code)
+                let body = "{\"client_id\":${cid},\"device_code\":${dc},\"grant_type\":\"urn:ietf:params:oauth:grant-type:device_code\"}"
+                start_req(mut app, 7u32, .DevicePoll, 1u32, "https://github.com/login/oauth/access_token", "", "", body, false, true)
+                changed = true
+            }
+        }
+    }
+    changed
+}
+
+priv fn execute_pending(mut app: App) -> bool needs { OttagonoHost } {
+    let act = std.mem.replace(mut app.state.pending, .None)
+    match act {
+        .None => false
+        .SyncSystemBars { light_bg } => {
+            OttagonoHost.set_light_bars(if light_bg { 1u32 } else { 0u32 })
+            write_storage_str("theme.dat", if light_bg { "light" } else { "dark" })
+            true
+        }
+        .RefreshAll { force } => {
+            kick_refresh_all(mut app, force)
+            true
+        }
+        .RefreshInbox { force } => {
+            if !app.state.token.is_empty() {
+                start_req(mut app, 3u32, .Inbox, 0u32, "https://api.github.com/notifications?all=true&per_page=40", "cache_inbox", "", "", true, force)
+            }
+            true
+        }
+        .RefreshActions => {
+            kick_hub_actions(mut app)
+            true
+        }
+        .SearchGitHub { query } => {
+            let enc = ottagono_core.url_encode_query(query)
+            start_req(mut app, 4u32, .Search, 0u32, "https://api.github.com/search/repositories?q=${enc}&per_page=25", "", "", "", !app.state.token.is_empty(), true)
+            true
+        }
+        .LoadRepoDetail { full_name, sub } => {
+            kick_repo_sub(mut app, full_name, sub)
+            true
+        }
+        .LoadRepoDir { full_name, path } => {
+            let url = if path.is_empty() {
+                "https://api.github.com/repos/${full_name}/contents"
+            } else {
+                "https://api.github.com/repos/${full_name}/contents/${path}"
+            }
+            start_req(mut app, 5u32, .Tree, 0u32, url, "", full_name, "", !app.state.token.is_empty(), true)
+            true
+        }
+        .LoadFile { full_name, path } => {
+            start_req(mut app, 5u32, .File, 0u32, "https://api.github.com/repos/${full_name}/contents/${path}", "", full_name, "", !app.state.token.is_empty(), true)
+            true
+        }
+        .LoadIssueDetail { full_name, number, is_pr } => {
+            let has_tok = !app.state.token.is_empty()
+            let ep = if is_pr { "pulls" } else { "issues" }
+            start_req(mut app, 4u32, .IssueSingle, 0u32, "https://api.github.com/repos/${full_name}/${ep}/${number}", "", full_name.clone(), "", has_tok, true)
+            start_req(mut app, 5u32, .IssueComments, 0u32, "https://api.github.com/repos/${full_name}/issues/${number}/comments?per_page=40", "", full_name.clone(), "", has_tok, true)
+            if is_pr {
+                start_req(mut app, 6u32, .PullFiles, 0u32, "https://api.github.com/repos/${full_name}/pulls/${number}/files?per_page=30", "", full_name, "", has_tok, true)
+            }
+            true
+        }
+        .LoadCommitDetail { full_name, sha } => {
+            start_req(mut app, 5u32, .CommitDetail, 0u32, "https://api.github.com/repos/${full_name}/commits/${sha}", "", full_name, "", !app.state.token.is_empty(), true)
+            true
+        }
+        .LoadWorkflowJobs { full_name, run_id } => {
+            start_req(mut app, 7u32, .RunJobs, 0u32, "https://api.github.com/repos/${full_name}/actions/runs/${run_id}/jobs?per_page=20", "", full_name, "", !app.state.token.is_empty(), true)
+            true
+        }
+        .LoadUserProfile { login } => {
+            let has_tok = !app.state.token.is_empty()
+            start_req(mut app, 4u32, .ProfileUser, 0u32, "https://api.github.com/users/${login}", "", login.clone(), "", has_tok, true)
+            start_req(mut app, 5u32, .ProfileRepos, 0u32, "https://api.github.com/users/${login}/repos?sort=pushed&per_page=60", "", login, "", has_tok, true)
+            true
+        }
+        .StarRepo { full_name, star } => {
+            if !app.state.token.is_empty() {
+                let m = if star { 3u32 } else { 4u32 } // PUT to star, DELETE to unstar
+                app.state.toast_text = if star { "Starred ${full_name}" } else { "Unstarred ${full_name}" }
+                start_req(mut app, 7u32, .Mutation, m, "https://api.github.com/user/starred/${full_name}", "", full_name, "", true, true)
+            }
+            true
+        }
+        .CreateIssue { full_name, title, body } => {
+            if !app.state.token.is_empty() {
+                let et = ottagono_core.json_escape_string(title)
+                let eb = ottagono_core.json_escape_string(body)
+                let payload = "{\"title\":${et},\"body\":${eb}}"
+                start_req(mut app, 7u32, .Mutation, 1u32, "https://api.github.com/repos/${full_name}/issues", "", full_name, payload, true, true)
+            }
+            true
+        }
+        .ApprovePr { full_name, number } => {
+            if !app.state.token.is_empty() {
+                start_req(mut app, 7u32, .Mutation, 1u32, "https://api.github.com/repos/${full_name}/pulls/${number}/reviews", "", full_name, "{\"event\":\"APPROVE\"}", true, true)
+            }
+            true
+        }
+        .MergePr { full_name, number } => {
+            if !app.state.token.is_empty() {
+                start_req(mut app, 7u32, .Mutation, 3u32, "https://api.github.com/repos/${full_name}/pulls/${number}/merge", "", full_name, "{\"merge_method\":\"squash\"}", true, true)
+            }
+            true
+        }
+        .SavePinnedRepos => {
+            save_pinned_repos(app.state)
+            true
+        }
+        .OpenDefaultLinksSettings => {
+            let _ = OttagonoHost.open_app_settings()
+            false
+        }
+        .OpenClipboardGitHubLink => {
+            let clip = read_clipboard_str().trim()
+            if !route_github_url(mut app, clip) {
+                app.state.error_banner = "Clipboard does not contain a github.com URL"
+            }
+            true
+        }
+        .MarkNotificationRead { thread_id } => {
+            if !app.state.token.is_empty() {
+                start_req(mut app, 7u32, .Mutation, 2u32, "https://api.github.com/notifications/threads/${thread_id}", "", "", "", true, true)
+            }
+            true
+        }
+        .MarkAllNotificationsRead => {
+            if !app.state.token.is_empty() {
+                app.state.toast_text = "Marking all notifications as read..."
+                start_req(mut app, 7u32, .Mutation, 3u32, "https://api.github.com/notifications", "", "", "{\"read\":true}", true, true)
+            }
+            true
+        }
+        .PostIssueComment { full_name, number, body } => {
+            if !app.state.token.is_empty() {
+                let esc = ottagono_core.json_escape_string(body)
+                let payload = "{\"body\":${esc}}"
+                app.state.comment_draft = ""
+                start_req(mut app, 7u32, .Mutation, 1u32, "https://api.github.com/repos/${full_name}/issues/${number}/comments", "", full_name, payload, true, true)
+            }
+            true
+        }
+        .ToggleIssueState { full_name, number, new_state } => {
+            if !app.state.token.is_empty() {
+                let payload = "{\"state\":\"${new_state}\"}"
+                start_req(mut app, 7u32, .Mutation, 2u32, "https://api.github.com/repos/${full_name}/issues/${number}", "", full_name, payload, true, true)
+            }
+            true
+        }
+        .RerunWorkflow { full_name, run_id } => {
+            if !app.state.token.is_empty() {
+                start_req(mut app, 7u32, .Mutation, 1u32, "https://api.github.com/repos/${full_name}/actions/runs/${run_id}/rerun", "", full_name, "{}", true, true)
+            }
+            true
+        }
+        .PastePatFromClipboard => {
+            let clip = read_clipboard_str().trim()
+            if clip.len() < 16u64 || clip.contains(" ") {
+                app.state.error_banner = "Clipboard does not look like a GitHub PAT (copy token first)"
+            } else {
+                app.state.token = clip.clone()
+                write_storage_str("auth_token.dat", clip)
+                app.state.error_banner = ""
+                app.state.toast_text = "Token saved locally — signing in..."
+                kick_refresh_all(mut app, true)
+            }
+            true
+        }
+        .PasteCommentFromClipboard => {
+            let clip = read_clipboard_str()
+            if !clip.is_empty() {
+                app.state.comment_draft = move clip
+                app.state.toast_text = "Pasted from clipboard"
+            }
+            true
+        }
+        .PasteHandleFromClipboard => {
+            let clip = read_clipboard_str().trim()
+            if !clip.is_empty() {
+                app.state.handle_draft = move clip
+            }
+            true
+        }
+        .ApplyHandle { handle } => {
+            write_storage_str("browse_user.dat", handle)
+            app.state.error_banner = ""
+            app.state.toast_text = "Loading @${app.state.browse_user}..."
+            kick_refresh_all(mut app, true)
+            true
+        }
+        .SignOut => {
+            app.state.token = ""
+            app.state.notifications = []
+            app.state.filtered_notifs = []
+            delete_storage("auth_token.dat")
+            delete_storage("cache_inbox.json")
+            delete_storage("cache_inbox.etag")
+            app.state.toast_text = "Signed out & local token wiped"
+            kick_refresh_all(mut app, true)
+            true
+        }
+        .ClearCache => {
+            delete_storage("cache_user.json")
+            delete_storage("cache_user.etag")
+            let p: u32 = 1u32
+            while p <= 10u32 {
+                delete_storage("cache_repos_p${p}.json")
+                delete_storage("cache_repos_p${p}.etag")
+                p += 1u32
+            }
+            let sp: u32 = 1u32
+            while sp <= 5u32 {
+                delete_storage("cache_starred_p${sp}.json")
+                delete_storage("cache_starred_p${sp}.etag")
+                sp += 1u32
+            }
+            delete_storage("cache_inbox.json")
+            delete_storage("cache_inbox.etag")
+            app.state.toast_text = "Local ETag cache cleared"
+            true
+        }
+        .CopyText { text, label } => {
+            let tb = std.bytes.of_str(text)
+            let _ = OttagonoHost.clipboard_set(tb.view_of())
+            app.state.toast_text = move label
+            true
+        }
+        .OpenUrl { url } => {
+            let ub = std.bytes.of_str(url)
+            let _ = OttagonoHost.open_url(ub.view_of())
+            false
+        }
+        .StartDeviceFlow { client_id } => {
+            let esc = ottagono_core.json_escape_string(client_id)
+            let payload = "{\"client_id\":${esc},\"scope\":\"repo notifications workflow read:user\"}"
+            start_req(mut app, 7u32, .DeviceStart, 1u32, "https://github.com/login/device/code", "", "", payload, false, true)
+            true
+        }
+        .PollDeviceFlow => false
+    }
+}
+
+@export("blood_android_open")
+pub fn blood_android_open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    provide { OttagonoHost } {
+        let s = State {}
+        refresh_insets(mut s)
+        let saved_theme = read_storage_str("theme.dat").trim()
+        if saved_theme == "dark" {
+            s.dark_mode = true
+            OttagonoHost.set_light_bars(0u32)
+        } else {
+            OttagonoHost.set_light_bars(1u32)
+        }
+        load_pinned_repos(mut s)
+
+        let saved_tok = read_storage_str("auth_token.dat").trim()
+        if !saved_tok.is_empty() {
+            s.token = move saved_tok
+        }
+        let saved_user = read_storage_str("browse_user.dat").trim()
+        if !saved_user.is_empty() {
+            s.browse_user = saved_user.clone()
+            s.handle_draft = move saved_user
+        }
+
+        let app = App {
+            state: move s
+            surface: ui.android.Surface.new<Msg>(4096u64, .Light)
+            slots: make_slots()
+        }
+        load_cached_bootstrap(mut app)
+        kick_refresh_all(mut app, false)
+        let launch_u = take_launch_url_str()
+        if !launch_u.is_empty() {
+            let _ = route_github_url(mut app, launch_u)
+        }
+        std.hot.box_new<App>(move app)
+    }
+}
+
+@export("blood_android_close")
+pub fn blood_android_close(handle: u64) -> bool {
+    std.hot.try_box_drop<App>(handle)
+}
+
+@export("blood_android_event")
+pub fn blood_android_event(
+    handle: u64,
+    kind: u32,
+    mods: u32,
+    a: i32,
+    b: i32,
+    now_ns: u64,
+    reduce_motion: bool,
+    text: [u8],
+) -> u32 {
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    let result = std.hot.try_with_box_mut<App, u32>(handle) { mut app =>
+        let extra_flags: u32 = 0u32
+
+        provide { OttagonoHost } {
+            if kind == ui.engine.EV_RESIZE {
+                let w_dp = a.to_f32() / 16.0
+                let h_dp = b.to_f32() / 16.0
+                if w_dp > 100.0 { app.state.vp_w = w_dp }
+                if h_dp > 100.0 { app.state.vp_h = h_dp }
+                refresh_insets(mut app.state)
+                app.surface.inner.window.invalidate()
+            } else if kind == ui.engine.EV_FOCUS {
+                refresh_insets(mut app.state)
+                let launch_u = take_launch_url_str()
+                if !launch_u.is_empty() {
+                    let _ = route_github_url(mut app, launch_u)
+                }
+                app.surface.inner.window.invalidate()
+            } else if kind == ui.engine.EV_KEY && a == 27i32 && is_detail_screen(app.state.screen) {
+                if pop_screen(mut app.state) {
+                    app.surface.inner.window.invalidate()
+                    extra_flags = extra_flags | ui.android.REQ_HANDLED
+                }
+            }
+
+            app.surface.inner.window.prefer(if reduce_motion { .Reduced } else { .Full })
+            if kind == ui.engine.EV_TEXT && !text.is_empty() {
+                if (try std.text.from_utf8_slice(text)) is .Ok(ts) {
+                    for cp in ts.chars() {
+                        let cev = ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0u32, a: 0i32, b: cp.to_i32(), t_ns: now_ns }
+                        ui.android.route_with(mut app.surface.inner.window, mut app.state, cev, draw, on)
+                    }
+                }
+            } else {
+                ui.android.route_with(mut app.surface.inner.window, mut app.state, ev, draw, on)
+            }
+
+            if execute_pending(mut app) {
+                app.surface.inner.window.invalidate()
+            }
+
+            if kind == ui.engine.EV_TICK {
+                app.state.now_unix_sec = OttagonoHost.now_unix_sec()
+                if poll_http_slots(mut app, now_ns) {
+                    app.surface.inner.window.invalidate()
+                }
+                provide { ui.WindowHost } {
+                    ui.android.Surface.frame_with(mut app.surface, app.state, handle, draw)
+                }
+            }
+        }
+
+        if app.state.busy_count > 0u32 || app.state.device_polling {
+            extra_flags = extra_flags | ui.android.REQ_WANTS_FRAME
+        }
+        let dirty = app.dirty
+        app.dirty = false
+        ui.android.Surface.requests(app.surface, 0u32, dirty) | extra_flags
+    }
+    match result {
+        .Some(flags) => flags
+        .None => 0u32
+    }
+}
+
+@export("blood_android_snapshot")
+pub fn blood_android_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out
+    0u64
+}
+
+pub fn main() -> u8 { 0u8 }

@@ -1,0 +1,1366 @@
+/// Material 3 Expressive + Liquid Glass screens for Ottagono (GitHub client in pure Blood).
+namespace ottagono_android
+
+// --- Reusable Editorial Components ---
+
+priv fn draw_badge(mut v: ui.View<Msg>, key: str, label: str, fg: ui.Color, bg: ui.Color) {
+    let txt_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(fg) })
+    v.col(key, ui.Box { w: .Hug, h: .Hug, style: v.style(style_badge(fg, bg)) }) { mut v =>
+        v.text("t", label, txt_st)
+    }
+}
+
+priv fn draw_micro_badge(mut v: ui.View<Msg>, key: str, label: str, fg: ui.Color, bg: ui.Color) {
+    let txt_st = v.style(ui.Style { font: ui.Font.sized(9.5, ui.FACE_SEMIBOLD), color: .Some(fg) })
+    v.col(key, ui.Box { w: .Hug, h: .Hug, style: v.style(style_micro_badge(fg, bg)) }) { mut v =>
+        v.text("t", label, txt_st)
+    }
+}
+
+priv fn run_status_colors(p: Palette, status: str, conclusion: str) -> (ui.Color, ui.Color, str) {
+    if status != "completed" {
+        return (p.gh_amber, p.gh_amber_bg, if status.is_empty() { "running" } else { status.clone() })
+    }
+    if conclusion == "success" {
+        (p.gh_open, p.gh_open_bg, "passed")
+    } else if conclusion == "failure" || conclusion == "timed_out" {
+        (p.gh_closed, p.gh_closed_bg, "failed")
+    } else if conclusion == "cancelled" || conclusion == "skipped" {
+        (p.text_muted, p.bg_chip, conclusion.clone())
+    } else {
+        (p.gh_amber, p.gh_amber_bg, if conclusion.is_empty() { "done" } else { conclusion.clone() })
+    }
+}
+
+priv fn issue_state_colors(p: Palette, it: ottagono_core.IssueItem) -> (ui.Color, ui.Color, str) {
+    if it.is_merged {
+        (p.gh_merged, p.gh_merged_bg, "Merged")
+    } else if it.is_draft && it.state == "open" {
+        (p.gh_amber, p.gh_amber_bg, "Draft")
+    } else if it.state == "open" {
+        (p.gh_open, p.gh_open_bg, if it.is_pr { "Open PR" } else { "Open" })
+    } else {
+        (p.gh_closed, p.gh_closed_bg, "Closed")
+    }
+}
+
+priv fn draw_markdown(mut v: ui.View<Msg>, key_prefix: str, blocks: [ottagono_core.MdBlock], p: Palette) {
+    let h1_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let h2_st = v.style(ui.Style { font: font_h2(), color: .Some(p.text_primary) })
+    let h3_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let body_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let mono_st = v.style(ui.Style { font: font_mono(), color: .Some(p.text_primary) })
+    let code_box = v.style(style_code_block(p))
+    let quote_box = v.style(style_quote_block(p))
+    let div_st = v.style(style_divider(p))
+
+    v.col(key_prefix, ui.Box { gap: 8.0 }) { mut v =>
+        let i: u64 = 0u64
+        while i < blocks.len() {
+            let blk = blocks[i]
+            v.col_ix(i, ui.Box { gap: 0.0 }) { mut v =>
+                match blk.kind {
+                    .Heading1 => v.text_box("t", blk.text, .Fill, .Hug, h1_st)
+                    .Heading2 => v.text_box("t", blk.text, .Fill, .Hug, h2_st)
+                    .Heading3 => v.text_box("t", blk.text, .Fill, .Hug, h3_st)
+                    .Paragraph => v.text_box("t", blk.text, .Fill, .Hug, body_st)
+                    .Bullet => v.text_box("t", "• ${blk.text}", .Fill, .Hug, body_st)
+                    .Quote => {
+                        v.col("q", ui.Box { style: quote_box }) { mut v =>
+                            v.text_box("t", blk.text, .Fill, .Hug, body_st)
+                        }
+                    }
+                    .CodeBlock => {
+                        v.col("c", ui.Box { style: code_box }) { mut v =>
+                            v.text_box("t", blk.text, .Fill, .Hug, mono_st)
+                        }
+                    }
+                    .Divider => v.rect("d", ui.Box { h: .Fixed(1.0), style: div_st })
+                }
+            }
+            i += 1u64
+        }
+    }
+}
+
+priv fn draw_diff_files(mut v: ui.View<Msg>, files: [ottagono_core.PullFile], p: Palette) {
+    let card_st = v.style(style_glass_card(p))
+    let title_st = v.style(ui.Style { font: font_mono(), color: .Some(p.text_primary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let add_row = v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.5), bg: .Some(p.diff_add_bg) })
+    let del_row = v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.5), bg: .Some(p.diff_del_bg) })
+    let hunk_row = v.style(ui.Style { pad: ui.Insets.xy(8.0, 3.0), bg: .Some(p.diff_hunk_bg) })
+    let ctx_row = v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), bg: .Some(p.bg_code) })
+    let add_txt = v.style(ui.Style { font: font_mono(), color: .Some(p.diff_add_fg) })
+    let del_txt = v.style(ui.Style { font: font_mono(), color: .Some(p.diff_del_fg) })
+    let hunk_txt = v.style(ui.Style { font: font_diff_num(), color: .Some(p.diff_hunk_fg) })
+    let ctx_txt = v.style(ui.Style { font: font_mono(), color: .Some(p.text_secondary) })
+    let num_st = v.style(ui.Style { font: font_diff_num(), color: .Some(p.text_muted) })
+
+    if files.is_empty() {
+        v.col("no_diff", ui.Box { style: card_st }) { mut v =>
+            v.text("t", "No file diffs available.", cap_st)
+        }
+        return
+    }
+
+    let max_files = if files.len() > 25u64 { 25u64 } else { files.len() }
+    let fi: u64 = 0u64
+    while fi < max_files {
+        let f = files[fi]
+        let lines = ottagono_core.parse_unified_diff(f.patch, 140u64)
+        v.col_ix(fi, ui.Box { gap: 8.0, style: card_st }) { mut v =>
+            v.row("fh", ui.Box { align: .Center, justify: .SpaceBetween, gap: 6.0 }) { mut v =>
+                v.text_box("fn", f.filename, .Fill, .Hug, title_st)
+                v.row("fs", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                    draw_micro_badge(mut v, "a", "+${f.additions}", p.gh_open, p.gh_open_bg)
+                    draw_micro_badge(mut v, "d", "-${f.deletions}", p.gh_closed, p.gh_closed_bg)
+                }
+            }
+            if lines.is_empty() {
+                v.text("bin", "Patch omitted (${f.status} — binary or large file).", cap_st)
+            } else {
+                v.col("patch", ui.Box { gap: 0.0 }) { mut v =>
+                    let li: u64 = 0u64
+                    while li < lines.len() {
+                        let dl = lines[li]
+                        v.col_ix(li, ui.Box { gap: 0.0 }) { mut v =>
+                            match dl.kind {
+                                .Hunk => {
+                                    v.row("r", ui.Box { style: hunk_row }) { mut v =>
+                                        v.text_box("t", dl.text, .Fill, .Hug, hunk_txt)
+                                    }
+                                }
+                                .Add => {
+                                    v.row("r", ui.Box { gap: 6.0, style: add_row }) { mut v =>
+                                        v.text("n", "${dl.new_line}", num_st)
+                                        v.text_box("t", "+${dl.text}", .Fill, .Hug, add_txt)
+                                    }
+                                }
+                                .Del => {
+                                    v.row("r", ui.Box { gap: 6.0, style: del_row }) { mut v =>
+                                        v.text("n", "${dl.old_line}", num_st)
+                                        v.text_box("t", "-${dl.text}", .Fill, .Hug, del_txt)
+                                    }
+                                }
+                                .Context => {
+                                    v.row("r", ui.Box { gap: 6.0, style: ctx_row }) { mut v =>
+                                        v.text("n", "${dl.new_line}", num_st)
+                                        v.text_box("t", " ${dl.text}", .Fill, .Hug, ctx_txt)
+                                    }
+                                }
+                            }
+                        }
+                        li += 1u64
+                    }
+                }
+            }
+        }
+        fi += 1u64
+    }
+}
+
+priv fn draw_repo_row(
+    mut v: ui.View<Msg>,
+    row_key: u64,
+    r: ottagono_core.Repo,
+    click_msg: Msg,
+    show_div: bool,
+    now_sec: u64,
+    p: Palette,
+) {
+    let row_st = v.style(style_editorial_row(p))
+    let div_st = v.style(style_divider(p))
+    let title_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let body_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let lang_color = ui.Color.from_rgb(ottagono_core.language_color_rgb(r.language), 1.0)
+    let dot_st = v.style(style_dot(lang_color))
+
+    let age = ottagono_core.format_relative_time(r.updated_at, now_sec)
+    let stars = ottagono_core.format_compact(r.stargazers_count)
+    let meta_txt = if !r.language.is_empty() {
+        "${r.language} · ★ ${stars} · ${age}"
+    } else {
+        "★ ${stars} · ${age}"
+    }
+
+    v.col_ix(row_key, ui.Box { gap: 0.0 }) { mut v =>
+        if show_div {
+            v.rect("div", ui.Box { h: .Fixed(1.0), style: div_st })
+        }
+        v.col("row", ui.Box { gap: 4.0, style: row_st }) { mut v =>
+            v.on_click(click_msg.clone())
+            v.row("hdr", ui.Box { align: .Center, justify: .SpaceBetween, gap: 6.0 }) { mut v =>
+                v.row("l", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: dot_st })
+                    v.text("nm", r.full_name, title_st)
+                }
+                v.row("badges", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    if r.is_private {
+                        draw_micro_badge(mut v, "pr", "PRIV", p.gh_amber, p.gh_amber_bg)
+                    }
+                    if r.is_fork {
+                        draw_micro_badge(mut v, "fk", "FORK", p.text_secondary, p.bg_chip)
+                    }
+                    if r.is_archived {
+                        draw_micro_badge(mut v, "ar", "ARCH", p.text_muted, p.bg_chip)
+                    }
+                }
+            }
+            if !r.description.is_empty() {
+                v.text_box("desc", ottagono_core.truncate_utf8(r.description, 130u64), .Fill, .Hug, body_st)
+            }
+            v.row("meta", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("m", meta_txt, cap_st)
+                if r.open_issues_count > 0u64 {
+                    v.text("iss", "${r.open_issues_count} open", cap_st)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_workflow_run_card(
+    mut v: ui.View<Msg>,
+    row_key: u64,
+    run: ottagono_core.WorkflowRun,
+    selected: bool,
+    jobs: [ottagono_core.WorkflowJob],
+    has_token: bool,
+    now_sec: u64,
+    select_msg: Msg,
+    p: Palette,
+) {
+    let card_st = v.style(style_glass_card(p))
+    let title_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let sec_btn = v.style(style_compact_pill(p))
+    let (fg, bg, lbl) = run_status_colors(p, run.status, run.conclusion)
+    let dot_st = v.style(style_dot(fg))
+    let age = ottagono_core.format_relative_time(run.updated_at, now_sec)
+
+    v.col_ix(row_key, ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.col("tap", ui.Box { gap: 4.0 }) { mut v =>
+            v.on_click(select_msg.clone())
+            v.row("hdr", ui.Box { align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+                v.row("l", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    v.rect("dot", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style: dot_st })
+                    v.text_box("t", ottagono_core.truncate_utf8(run.display_title, 72u64), .Fill, .Hug, title_st)
+                }
+                draw_micro_badge(mut v, "st", lbl, fg, bg)
+            }
+            v.text("sub", "${run.repo_full_name} · ${run.name} #${run.run_number}", cap_st)
+            v.text("br", "branch: ${run.branch} · ${run.event} · ${age}", cap_st)
+        }
+
+        if selected {
+            v.col("jobs_wrap", ui.Box { gap: 6.0, style: v.style(style_inner_tile(p)) }) { mut v =>
+                if jobs.is_empty() {
+                    v.text("ld", "Loading workflow jobs...", cap_st)
+                } else {
+                    let ji: u64 = 0u64
+                    while ji < jobs.len() {
+                        let jb = jobs[ji]
+                        let (jfg, jbg, jlbl) = run_status_colors(p, jb.status, jb.conclusion)
+                        v.row_ix(ji, ui.Box { align: .Center, justify: .SpaceBetween, gap: 6.0 }) { mut v =>
+                            v.text_box("jn", jb.name, .Fill, .Hug, cap_st)
+                            draw_micro_badge(mut v, "js", jlbl, jfg, jbg)
+                        }
+                        ji += 1u64
+                    }
+                }
+                v.row("jacts", ui.Box { gap: 8.0 }) { mut v =>
+                    if has_token {
+                        v.button_styled("rerun", "Re-run Workflow", sec_btn, .RerunWorkflow { full_name: run.repo_full_name.clone(), run_id: run.id })
+                    }
+                    if !run.html_url.is_empty() {
+                        v.button_styled("open", "Logs in Browser", sec_btn, .OpenUrl { url: run.html_url.clone() })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- Main Screens ---
+
+priv fn draw_home(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let hero_st = v.style(style_hero_card(p))
+    let card_st = v.style(style_glass_card(p))
+    let sheet_st = v.style(style_editorial_sheet(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let kpi_st = v.style(ui.Style { font: font_kpi(), color: .Some(p.text_primary) })
+    let kpi_acc = v.style(ui.Style { font: font_kpi(), color: .Some(p.accent) })
+    let sec_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let prim_btn = v.style(style_primary_pill(p))
+    let sec_btn = v.style(style_secondary_pill(p))
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    // Hero Identity Card
+    v.col("hero", ui.Box { gap: 10.0, style: hero_st }) { mut v =>
+        v.row("hh", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("id", ui.Box { gap: 2.0 }) { mut v =>
+                if s.auth_user is .Some(u) {
+                    let display = if !u.name.is_empty() { u.name.clone() } else { "@${u.login}" }
+                    v.text("nm", display, title_st)
+                    v.text("lg", "@${u.login} · ${u.followers} followers · ${u.following} following", cap_st)
+                } else {
+                    v.text("nm", "@${s.browse_user}", title_st)
+                    v.text("lg", if s.busy_count > 0u32 { "Connecting to api.github.com..." } else { "GitHub Profile" }, cap_st)
+                }
+            }
+            if !s.token.is_empty() {
+                draw_badge(mut v, "auth", "Signed In", p.gh_open, p.gh_open_bg)
+            } else {
+                draw_badge(mut v, "pub", "Public Mode", p.gh_amber, p.gh_amber_bg)
+            }
+        }
+        if s.auth_user is .Some(u) {
+            if !u.bio.is_empty() {
+                v.text_box("bio", u.bio, .Fill, .Hug, sec_st)
+            }
+        }
+        v.row("hacts", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("acc", if s.token.is_empty() { "Sign In (PAT / OAuth)" } else { "Account & Token" }, prim_btn, .OpenAccount)
+            v.button_styled("exp", "Explore GitHub", sec_btn, .RunTopicExplore { query: "stars:>500 pushed:>2026-12-15" })
+        }
+    }
+
+    // 1-Tap Sign-in Callout when in Public Mode
+    if s.token.is_empty() {
+        v.col("pat_banner", ui.Box { gap: 8.0, style: v.style(style_amber_card(p)) }) { mut v =>
+            v.text("t", "Unlock Private Repos, Inbox & Actions", title_st)
+            v.text_box("d", "Copy a GitHub Personal Access Token (Fine-grained or Classic) and tap Paste PAT. Stored locally in Android sandbox — zero third-party servers.", .Fill, .Hug, sec_st)
+            v.row("btns", ui.Box { gap: 8.0 }) { mut v =>
+                v.button_styled("paste", "Paste PAT", prim_btn, .PastePat)
+                v.button_styled("create", "Create Classic PAT", sec_btn, .OpenClassicTokenPage)
+            }
+        }
+    }
+
+    // 2x2 KPI Grid — exact 1:1 counts verified against GitHub API
+    let unread = unread_count(s)
+    let (owned_c, pub_c, priv_c, own_stars) = owned_stats(s)
+    let (ci_pass, ci_fail) = ci_counts(s)
+    let quota_val = if s.rate_remaining != 0xFFFFFFFFu32 { "${s.rate_remaining}" } else { "—" }
+    let quota_sub = if s.rate_limit > 0u32 { "of ${s.rate_limit} req/hr (ETag 0-cost)" } else { "ETag cached requests" }
+    let repo_sub = if priv_c > 0u64 {
+        "${pub_c} pub · ${priv_c} priv · ★ ${ottagono_core.format_compact(own_stars)} own"
+    } else {
+        "${owned_c} owned · ★ ${ottagono_core.format_compact(own_stars)} stars"
+    }
+    let inbox_val = if !s.inbox_error.is_empty() { "!" } else { "${unread}" }
+    let inbox_sub = if !s.inbox_error.is_empty() {
+        "Needs Classic PAT scope"
+    } else {
+        "${s.notifications.len()} threads loaded"
+    }
+    let ci_sub = if s.hub_runs.is_empty() {
+        "Tap for Actions dashboard"
+    } else {
+        "${ci_pass} passed · ${ci_fail} failed"
+    }
+
+    v.row("kpi1", ui.Box { gap: 10.0 }) { mut v =>
+        v.col("k1", ui.Box { gap: 3.0, style: card_st }) { mut v =>
+            v.on_click(.SelectTab { tab: .Repos })
+            v.text("l", "Repositories", cap_st)
+            v.text("v", "${s.repos.len()}", kpi_st)
+            v.text("s", repo_sub, cap_st)
+        }
+        v.col("k2", ui.Box { gap: 3.0, style: card_st }) { mut v =>
+            v.on_click(.SelectTab { tab: .Inbox })
+            v.text("l", "Unread Inbox", cap_st)
+            v.text("v", inbox_val, if unread > 0u64 || !s.inbox_error.is_empty() { kpi_acc } else { kpi_st })
+            v.text("s", inbox_sub, cap_st)
+        }
+    }
+
+    v.row("kpi2", ui.Box { gap: 10.0 }) { mut v =>
+        v.col("k3", ui.Box { gap: 3.0, style: card_st }) { mut v =>
+            v.on_click(.SelectTab { tab: .Actions })
+            v.text("l", "CI Workflows", cap_st)
+            v.text("v", "${s.hub_runs.len()}", kpi_st)
+            v.text("s", ci_sub, cap_st)
+        }
+        v.col("k4", ui.Box { gap: 3.0, style: card_st }) { mut v =>
+            v.text("l", "API Quota", cap_st)
+            v.text("v", quota_val, kpi_st)
+            v.text("s", quota_sub, cap_st)
+        }
+    }
+
+    // Pinned Favorite Repositories Strip
+    if !s.pinned_repos.is_empty() {
+        v.text("pin_hdr", "Pinned Repositories", title_st)
+        v.col("pin_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+            let row_st = v.style(style_editorial_row(p))
+            let div_st = v.style(style_divider(p))
+            let rtitle_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+            let pi: u64 = 0u64
+            while pi < s.pinned_repos.len() {
+                let pfn = s.pinned_repos[pi]
+                v.col_ix(pi, ui.Box { gap: 0.0 }) { mut v =>
+                    if pi > 0u64 { v.rect("div", ui.Box { h: .Fixed(1.0), style: div_st }) }
+                    v.row("pr", ui.Box { align: .Center, justify: .SpaceBetween, style: row_st }) { mut v =>
+                        v.on_click(.OpenRepoByName { full_name: pfn.clone() })
+                        v.text("nm", pfn, rtitle_st)
+                        draw_micro_badge(mut v, "pb", "PIN", p.accent, p.accent_dim)
+                    }
+                }
+                pi += 1u64
+            }
+        }
+    }
+
+    // Recently Updated Repositories Sheet
+    if !s.repos.is_empty() {
+        v.row("rec_hdr", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("t", "Recently Updated", title_st)
+            v.button_styled("all", "See all (${s.repos.len()})", cmp_btn, .SelectTab { tab: .Repos })
+        }
+        v.col("rec_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+            let lim = if s.repos.len() > 8u64 { 8u64 } else { s.repos.len() }
+            let i: u64 = 0u64
+            while i < lim {
+                draw_repo_row(mut v, i, s.repos[i], .OpenRepo { idx: i }, i > 0u64, s.now_unix_sec, p)
+                i += 1u64
+            }
+        }
+    }
+}
+
+priv fn draw_inbox(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let card_st = v.style(style_glass_card(p))
+    let sheet_st = v.style(style_editorial_sheet(p))
+    let row_st = v.style(style_editorial_row(p))
+    let div_st = v.style(style_divider(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let rtitle_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let sec_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let prim_btn = v.style(style_primary_pill(p))
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    if s.token.is_empty() {
+        v.col("need_auth", ui.Box { gap: 10.0, style: card_st }) { mut v =>
+            v.text("h", "Sign In for GitHub Inbox", title_st)
+            v.text_box("d", "GitHub requires authentication (with the notifications scope) to fetch and mark notifications as read.", .Fill, .Hug, sec_st)
+            v.row("b", ui.Box { gap: 8.0 }) { mut v =>
+                v.button_styled("paste", "Paste PAT", prim_btn, .PastePat)
+                v.button_styled("acc", "Account Settings", cmp_btn, .OpenAccount)
+            }
+        }
+        return
+    }
+
+    if !s.inbox_error.is_empty() {
+        v.col("inbox_err", ui.Box { gap: 8.0, style: v.style(style_amber_card(p)) }) { mut v =>
+            v.text("h", "Notifications Permission Required", title_st)
+            v.text_box("d", "${s.inbox_error}. Note: GitHub Fine-grained PATs do not support /notifications yet — use a Classic PAT with the notifications scope.", .Fill, .Hug, sec_st)
+            v.row("eb", ui.Box { gap: 8.0 }) { mut v =>
+                v.button_styled("mk", "Create Classic PAT", prim_btn, .OpenClassicTokenPage)
+                v.button_styled("ps", "Paste PAT", cmp_btn, .PastePat)
+            }
+        }
+    }
+
+    // Filter pills + 1-tap Mark All Read when unread > 0
+    v.row("ifilt_wrap", ui.Box { align: .Center, justify: .SpaceBetween, gap: 6.0 }) { mut v =>
+        v.row("ifilt", ui.Box { w: .Hug, gap: 5.0 }) { mut v =>
+            v.button_styled("f_all", "All", v.style(style_chip(p, s.inbox_filter == .All)), .SetInboxFilter { filter: .All })
+            v.button_styled("f_unr", "Unread", v.style(style_chip(p, s.inbox_filter == .Unread)), .SetInboxFilter { filter: .Unread })
+            v.button_styled("f_pr", "PRs", v.style(style_chip(p, s.inbox_filter == .PullRequests)), .SetInboxFilter { filter: .PullRequests })
+            v.button_styled("f_iss", "Issues", v.style(style_chip(p, s.inbox_filter == .Issues)), .SetInboxFilter { filter: .Issues })
+        }
+        if unread_count(s) > 0u64 {
+            v.button_styled("mall", "Mark All Read", cmp_btn, .MarkAllNotifsRead)
+        }
+    }
+
+    if s.filtered_notifs.is_empty() {
+        v.col("empty", ui.Box { gap: 6.0, style: card_st }) { mut v =>
+            v.text("t", if s.busy_count > 0u32 { "Loading notifications..." } else { "Inbox Zero" }, title_st)
+            v.text("d", "No matching notifications right now.", cap_st)
+        }
+        return
+    }
+
+    v.col("inbox_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+        let i: u64 = 0u64
+        while i < s.filtered_notifs.len() {
+            let idx = s.filtered_notifs[i]
+            let n = s.notifications[idx]
+            let age = ottagono_core.format_relative_time(n.updated_at, s.now_unix_sec)
+            let (bfg, bbg, blbl) = if n.subject_type == "PullRequest" {
+                (p.gh_merged, p.gh_merged_bg, "PR")
+            } else if n.subject_type == "Issue" {
+                (p.gh_open, p.gh_open_bg, "ISSUE")
+            } else {
+                (p.text_secondary, p.bg_chip, n.subject_type.clone())
+            }
+            v.col_ix(i, ui.Box { gap: 0.0 }) { mut v =>
+                if i > 0u64 { v.rect("div", ui.Box { h: .Fixed(1.0), style: div_st }) }
+                v.row("row", ui.Box { gap: 10.0, align: .Center, style: row_st }) { mut v =>
+                    v.col("main", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                        v.on_click(.OpenNotification { idx: idx })
+                        v.row("top", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                            if n.unread {
+                                v.rect("udot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(style_dot(p.accent)) })
+                            }
+                            draw_micro_badge(mut v, "ty", blbl, bfg, bbg)
+                            v.text("rp", n.repo_full_name, cap_st)
+                        }
+                        v.text_box("ti", n.subject_title, .Fill, .Hug, rtitle_st)
+                        v.text("mt", "${n.reason} · ${age}", cap_st)
+                    }
+                    if n.unread {
+                        v.button_styled("rd", "Read", cmp_btn, .MarkNotifRead { idx: idx })
+                    }
+                }
+            }
+            i += 1u64
+        }
+    }
+}
+
+priv fn draw_repos(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let card_st = v.style(style_glass_card(p))
+    let sheet_st = v.style(style_editorial_sheet(p))
+    let field_st = v.style(style_text_field(p))
+    let prim_btn = v.style(style_primary_pill(p))
+    let cmp_btn = v.style(style_compact_pill(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+
+    // Filter + Smart Jump (owner/repo, @user, or Global GitHub Search)
+    v.col("search_card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.row("srow", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.field("q", "owner/repo, @user, or search GitHub...", s.search_draft, ui.FieldSpec {
+                w: .Fill, h: .Fixed(38.0), style: field_st
+            }) { move txt => .SetSearchDraft { text: move txt } }
+            v.button_styled("go", "Go", prim_btn, .RunGitHubSearch)
+        }
+        v.row("smeta", ui.Box { justify: .SpaceBetween, align: .Center, gap: 6.0 }) { mut v =>
+            v.button_styled("clink", "Open Clipboard URL", cmp_btn, .OpenClipboardLink)
+            if !s.search_draft.is_empty() || s.showing_search {
+                v.button_styled("clr", "Clear", cmp_btn, .ClearSearch)
+            }
+        }
+    }
+
+    let (owned_c, _pub_c, priv_c, _os) = owned_stats(s)
+    v.row("rfilt", ui.Box { gap: 5.0 }) { mut v =>
+        v.button_styled("fa", "All (${s.repos.len()})", v.style(style_chip(p, s.repo_filter == .All)), .SetRepoFilter { filter: .All })
+        v.button_styled("fm", "Mine (${owned_c})", v.style(style_chip(p, s.repo_filter == .Mine)), .SetRepoFilter { filter: .Mine })
+        if !s.token.is_empty() {
+            v.button_styled("fv", "Priv (${priv_c})", v.style(style_chip(p, s.repo_filter == .Private)), .SetRepoFilter { filter: .Private })
+        }
+        v.button_styled("fs", "Star (${s.starred_repos.len()})", v.style(style_chip(p, s.repo_filter == .Starred)), .SetRepoFilter { filter: .Starred })
+        v.button_styled("fe", "Explore", v.style(style_chip(p, s.repo_filter == .Explore)), .SetRepoFilter { filter: .Explore })
+    }
+
+    if !s.showing_search {
+        v.row("rsort", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.text("sl", "Sort:", cap_st)
+            v.button_styled("su", "Updated", v.style(style_chip(p, s.repo_sort == .Updated)), .SetRepoSort { sort: .Updated })
+            v.button_styled("ss", "Stars", v.style(style_chip(p, s.repo_sort == .Stars)), .SetRepoSort { sort: .Stars })
+            v.button_styled("sn", "Name", v.style(style_chip(p, s.repo_sort == .Name)), .SetRepoSort { sort: .Name })
+        }
+
+        if s.filtered_repos.is_empty() {
+            v.col("empty", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+                v.text("t", if s.busy_count > 0u32 { "Loading repositories..." } else { "No repositories found" }, title_st)
+                v.text("d", "Try another filter, type owner/repo or @user, or tap Explore.", cap_st)
+            }
+            return
+        }
+
+        let lim = if s.filtered_repos.len() > s.visible_repo_limit { s.visible_repo_limit } else { s.filtered_repos.len() }
+        v.col("repo_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+            let i: u64 = 0u64
+            while i < lim {
+                let idx = s.filtered_repos[i]
+                if s.repo_filter == .Starred {
+                    draw_repo_row(mut v, i, s.starred_repos[idx], .OpenStarredRepo { idx: idx }, i > 0u64, s.now_unix_sec, p)
+                } else {
+                    draw_repo_row(mut v, i, s.repos[idx], .OpenRepo { idx: idx }, i > 0u64, s.now_unix_sec, p)
+                }
+                i += 1u64
+            }
+        }
+        if lim < s.filtered_repos.len() {
+            v.row("more_wrap", ui.Box { justify: .Center }) { mut v =>
+                v.button_styled("more", "Load more (${lim} of ${s.filtered_repos.len()})", cmp_btn, .LoadMoreRepos)
+            }
+        }
+    } else {
+        // Explore Topics Strip
+        v.row("exp_topics", ui.Box { gap: 5.0 }) { mut v =>
+            v.button_styled("et1", "Trending", cmp_btn, .RunTopicExplore { query: "stars:>500 pushed:>2026-12-15" })
+            v.button_styled("et2", "Blood Lang", cmp_btn, .RunTopicExplore { query: "topic:blood OR anomalyco/blood" })
+            v.button_styled("et3", "Rust", cmp_btn, .RunTopicExplore { query: "language:rust stars:>1000 pushed:>2026-12-15" })
+            v.button_styled("et4", "Android FOSS", cmp_btn, .RunTopicExplore { query: "topic:fdroid stars:>200" })
+        }
+        if s.search_results.is_empty() {
+            v.col("sempty", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+                v.text("t", if s.busy_count > 0u32 { "Searching GitHub..." } else { "No results" }, title_st)
+                v.text("d", "Tip: type owner/repo (e.g. anomalyco/blood) or @username to jump directly.", cap_st)
+            }
+            return
+        }
+        v.col("search_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+            let i: u64 = 0u64
+            while i < s.search_results.len() {
+                draw_repo_row(mut v, i, s.search_results[i], .OpenSearchRepo { idx: i }, i > 0u64, s.now_unix_sec, p)
+                i += 1u64
+            }
+        }
+    }
+}
+
+priv fn draw_actions_hub(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let card_st = v.style(style_glass_card(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+
+    v.col("ahdr", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+        v.text("t", "GitHub Actions CI", title_st)
+        v.text("d", "Recent workflow runs across your active repositories. Tap any run to inspect jobs or re-run.", cap_st)
+    }
+
+    if s.hub_runs.is_empty() {
+        v.col("aempty", ui.Box { gap: 6.0, style: card_st }) { mut v =>
+            v.text("t", if s.busy_count > 0u32 { "Loading workflow runs..." } else { "No recent workflow runs" }, title_st)
+            v.text("d", "Tap Refresh or open a specific repository to check its CI runs.", cap_st)
+        }
+        return
+    }
+
+    let i: u64 = 0u64
+    while i < s.hub_runs.len() {
+        let run = s.hub_runs[i]
+        let is_sel = s.selected_run_id == run.id
+        draw_workflow_run_card(
+            mut v, i, run, is_sel, s.selected_run_jobs.view_of(),
+            !s.token.is_empty(), s.now_unix_sec, .SelectHubRun { idx: i }, p
+        )
+        i += 1u64
+    }
+}
+
+// --- Detail Screens ---
+
+priv fn draw_repo_detail(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let hero_st = v.style(style_hero_card(p))
+    let card_st = v.style(style_glass_card(p))
+    let sheet_st = v.style(style_editorial_sheet(p))
+    let row_st = v.style(style_editorial_row(p))
+    let tile_st = v.style(style_inner_tile(p))
+    let div_st = v.style(style_divider(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let rtitle_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let body_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let mono_st = v.style(ui.Style { font: font_mono(), color: .Some(p.accent) })
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    // Repo Header Card
+    v.col("rhero", ui.Box { gap: 10.0, style: hero_st }) { mut v =>
+        v.row("rh", ui.Box { align: .Center, justify: .SpaceBetween, gap: 6.0 }) { mut v =>
+            v.text_box("rn", s.cur_repo_full, .Fill, .Hug, title_st)
+            if s.cur_repo is .Some(r) {
+                if r.is_private {
+                    draw_badge(mut v, "pv", "Private", p.gh_amber, p.gh_amber_bg)
+                } else {
+                    draw_badge(mut v, "pb", "Public", p.gh_open, p.gh_open_bg)
+                }
+            }
+        }
+        if s.cur_repo is .Some(r) {
+            if !r.description.is_empty() {
+                v.text_box("rd", r.description, .Fill, .Hug, body_st)
+            }
+            v.row("rstats", ui.Box { gap: 8.0 }) { mut v =>
+                v.col("s1", ui.Box { gap: 2.0, style: tile_st }) { mut v =>
+                    v.text("l", "Stars", cap_st)
+                    v.text("v", ottagono_core.format_compact(r.stargazers_count), rtitle_st)
+                }
+                v.col("s2", ui.Box { gap: 2.0, style: tile_st }) { mut v =>
+                    v.text("l", "Forks", cap_st)
+                    v.text("v", ottagono_core.format_compact(r.forks_count), rtitle_st)
+                }
+                v.col("s3", ui.Box { gap: 2.0, style: tile_st }) { mut v =>
+                    v.text("l", "Branch", cap_st)
+                    v.text("v", r.default_branch, rtitle_st)
+                }
+            }
+        }
+        let pinned = is_repo_pinned(s, s.cur_repo_full)
+        v.row("racts", ui.Box { gap: 6.0 }) { mut v =>
+            if !s.token.is_empty() {
+                v.button_styled("star", if s.cur_repo_starred { "★ Starred" } else { "☆ Star" }, cmp_btn, .ToggleStarRepo)
+            }
+            v.button_styled("pin", if pinned { "Unpin" } else { "Pin" }, cmp_btn, .TogglePinRepo)
+            if s.cur_repo is .Some(r) && !r.owner.is_empty() {
+                v.button_styled("own", "@${r.owner}", cmp_btn, .OpenUserProfile { login: r.owner.clone() })
+            }
+            v.button_styled("clone", "Copy URL", cmp_btn, .CopyText {
+                text: "https://github.com/${s.cur_repo_full}.git", label: "Clone URL copied"
+            })
+            v.button_styled("web", "Web", cmp_btn, .OpenUrl { url: "https://github.com/${s.cur_repo_full}" })
+        }
+    }
+
+    // Sub-tabs
+    v.row("rsub", ui.Box { gap: 5.0 }) { mut v =>
+        v.button_styled("t_rm", "README", v.style(style_chip(p, s.repo_sub == .Readme)), .SetRepoSubTab { sub: .Readme })
+        v.button_styled("t_cd", "Code", v.style(style_chip(p, s.repo_sub == .Code)), .SetRepoSubTab { sub: .Code })
+        v.button_styled("t_is", "Issues", v.style(style_chip(p, s.repo_sub == .Issues)), .SetRepoSubTab { sub: .Issues })
+        v.button_styled("t_cm", "Commits", v.style(style_chip(p, s.repo_sub == .Commits)), .SetRepoSubTab { sub: .Commits })
+        v.button_styled("t_ci", "CI & Rel", v.style(style_chip(p, s.repo_sub == .CiRel)), .SetRepoSubTab { sub: .CiRel })
+    }
+
+    match s.repo_sub {
+        .Readme => {
+            v.col("rm_card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+                if !s.readme_loaded {
+                    v.text("ld", if s.busy_count > 0u32 { "Loading README..." } else { "No README found." }, cap_st)
+                } else if s.readme_blocks.is_empty() {
+                    v.text("em", "README is empty.", cap_st)
+                } else {
+                    draw_markdown(mut v, "rm_md", s.readme_blocks.view_of(), p)
+                }
+            }
+        }
+        .Code => {
+            v.row("cpath", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+                v.text("p", if s.code_path.is_empty() { "/" } else { "/${s.code_path}" }, mono_st)
+                if !s.code_path.is_empty() {
+                    v.button_styled("up", ".. Parent", cmp_btn, .CodeGoParent)
+                }
+            }
+            if s.tree_entries.is_empty() {
+                v.col("ce", ui.Box { style: card_st }) { mut v =>
+                    v.text("t", if s.busy_count > 0u32 { "Loading files..." } else { "Empty directory" }, cap_st)
+                }
+            } else {
+                v.col("tree_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+                    let i: u64 = 0u64
+                    while i < s.tree_entries.len() {
+                        let e = s.tree_entries[i]
+                        v.col_ix(i, ui.Box { gap: 0.0 }) { mut v =>
+                            if i > 0u64 { v.rect("div", ui.Box { h: .Fixed(1.0), style: div_st }) }
+                            v.row("er", ui.Box { align: .Center, justify: .SpaceBetween, gap: 8.0, style: row_st }) { mut v =>
+                                v.on_click(.OpenTreeEntry { idx: i })
+                                v.row("el", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                                    draw_micro_badge(mut v, "k", if e.is_dir { "DIR" } else { "FILE" },
+                                        if e.is_dir { p.accent } else { p.text_muted },
+                                        if e.is_dir { p.accent_dim } else { p.bg_chip })
+                                    v.text("n", e.name, rtitle_st)
+                                }
+                                v.text("sz", if e.is_dir { ">" } else { ottagono_core.format_bytes(e.size_bytes) }, cap_st)
+                            }
+                        }
+                        i += 1u64
+                    }
+                }
+            }
+        }
+        .Issues => {
+            let field_st = v.style(style_text_field(p))
+            let prim_btn = v.style(style_primary_pill(p))
+            v.row("ifbar", ui.Box { gap: 5.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                v.row("ifl", ui.Box { w: .Hug, gap: 5.0 }) { mut v =>
+                    v.button_styled("op", "Open", v.style(style_chip(p, !s.issue_closed_only)), .SetIssueStateFilter { closed: false })
+                    v.button_styled("cl", "Closed", v.style(style_chip(p, s.issue_closed_only)), .SetIssueStateFilter { closed: true })
+                    v.button_styled("prs", "PRs", v.style(style_chip(p, s.issue_pr_only)), .SetIssuePrOnly { pr_only: !s.issue_pr_only })
+                }
+                if !s.token.is_empty() {
+                    v.button_styled("newi", if s.show_new_issue { "Cancel" } else { "+ New" }, cmp_btn, .ToggleNewIssueForm)
+                }
+            }
+            if s.show_new_issue {
+                v.col("ni_form", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+                    v.text("h", "New Issue in ${s.cur_repo_full}", rtitle_st)
+                    v.field("nt", "Issue title", s.new_issue_title, ui.FieldSpec { w: .Fill, h: .Fixed(38.0), style: field_st }) { move txt => .SetNewIssueTitle { text: move txt } }
+                    v.field("nb", "Description (optional)", s.new_issue_body, ui.FieldSpec { w: .Fill, h: .Fixed(44.0), style: field_st }) { move txt => .SetNewIssueBody { text: move txt } }
+                    v.row("nact", ui.Box { gap: 8.0 }) { mut v =>
+                        v.button_styled("sub", "Create Issue", prim_btn, .SubmitNewIssue)
+                    }
+                }
+            }
+            if s.repo_issues.is_empty() {
+                v.col("ie", ui.Box { style: card_st }) { mut v =>
+                    v.text("t", if s.busy_count > 0u32 { "Loading issues & PRs..." } else { "No issues or PRs in this state." }, cap_st)
+                }
+            } else {
+                v.col("iss_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+                    let shown: u64 = 0u64
+                    let i: u64 = 0u64
+                    while i < s.repo_issues.len() {
+                        let it = s.repo_issues[i]
+                        if s.issue_pr_only && !it.is_pr {
+                            i += 1u64
+                            continue
+                        }
+                        let (fg, bg, slbl) = issue_state_colors(p, it)
+                        let age = ottagono_core.format_relative_time(it.updated_at, s.now_unix_sec)
+                        v.col_ix(i, ui.Box { gap: 0.0 }) { mut v =>
+                            if shown > 0u64 { v.rect("div", ui.Box { h: .Fixed(1.0), style: div_st }) }
+                            v.col("ir", ui.Box { gap: 4.0, style: row_st }) { mut v =>
+                                v.on_click(.OpenIssue { idx: i })
+                                v.row("itop", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                                    draw_micro_badge(mut v, "st", slbl, fg, bg)
+                                    v.text("num", "#${it.number}", mono_st)
+                                    v.text("au", "@${it.author} · ${age}", cap_st)
+                                }
+                                v.text_box("ti", it.title, .Fill, .Hug, rtitle_st)
+                                if it.comments_count > 0u64 || !it.labels.is_empty() {
+                                    v.row("imeta", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+                                        let li: u64 = 0u64
+                                        while li < it.labels.len() && li < 3u64 {
+                                            draw_micro_badge(mut v, "lb_${li}", it.labels[li], p.text_secondary, p.bg_chip)
+                                            li += 1u64
+                                        }
+                                        if it.comments_count > 0u64 {
+                                            v.text("cm", "${it.comments_count} comments", cap_st)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        shown += 1u64
+                        i += 1u64
+                    }
+                }
+            }
+        }
+        .Commits => {
+            if s.repo_commits.is_empty() {
+                v.col("cme", ui.Box { style: card_st }) { mut v =>
+                    v.text("t", if s.busy_count > 0u32 { "Loading commits..." } else { "No commits found." }, cap_st)
+                }
+            } else {
+                v.col("cm_sheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+                    let i: u64 = 0u64
+                    while i < s.repo_commits.len() {
+                        let c = s.repo_commits[i]
+                        let age = ottagono_core.format_relative_time(c.date, s.now_unix_sec)
+                        v.col_ix(i, ui.Box { gap: 0.0 }) { mut v =>
+                            if i > 0u64 { v.rect("div", ui.Box { h: .Fixed(1.0), style: div_st }) }
+                            v.col("cr", ui.Box { gap: 4.0, style: row_st }) { mut v =>
+                                v.on_click(.OpenCommit { idx: i })
+                                v.row("ct", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                                    draw_micro_badge(mut v, "sha", c.short_sha, p.accent, p.accent_dim)
+                                    v.text("au", "${c.author} · ${age}", cap_st)
+                                }
+                                v.text_box("msg", c.message_title, .Fill, .Hug, rtitle_st)
+                            }
+                        }
+                        i += 1u64
+                    }
+                }
+            }
+        }
+        .CiRel => {
+            v.text("ci_h", "Actions Workflow Runs (${s.repo_runs.len()})", title_st)
+            if s.repo_runs.is_empty() {
+                v.col("no_ci", ui.Box { style: card_st }) { mut v =>
+                    v.text("t", if s.busy_count > 0u32 { "Loading runs..." } else { "No GitHub Actions runs." }, cap_st)
+                }
+            } else {
+                let ri: u64 = 0u64
+                while ri < s.repo_runs.len() && ri < 12u64 {
+                    let run = s.repo_runs[ri]
+                    draw_workflow_run_card(
+                        mut v, ri, run, s.selected_run_id == run.id, s.selected_run_jobs.view_of(),
+                        !s.token.is_empty(), s.now_unix_sec, .SelectWorkflowRun { idx: ri }, p
+                    )
+                    ri += 1u64
+                }
+            }
+
+            v.text("rel_h", "Releases (${s.repo_releases.len()})", title_st)
+            if s.repo_releases.is_empty() {
+                v.col("no_rel", ui.Box { style: card_st }) { mut v =>
+                    v.text("t", "No published releases.", cap_st)
+                }
+            } else {
+                let i: u64 = 0u64
+                while i < s.repo_releases.len() && i < 8u64 {
+                    let rel = s.repo_releases[i]
+                    let age = ottagono_core.format_relative_time(rel.published_at, s.now_unix_sec)
+                    let rblocks = ottagono_core.parse_markdown_blocks(rel.body, 18u64)
+                    v.col_ix(100u64 + i, ui.Box { gap: 8.0, style: card_st }) { mut v =>
+                        v.row("rh", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+                            v.row("rl", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                                draw_badge(mut v, "tg", rel.tag_name, p.gh_open, p.gh_open_bg)
+                                if rel.is_prerelease {
+                                    draw_micro_badge(mut v, "pre", "PRE", p.gh_amber, p.gh_amber_bg)
+                                }
+                            }
+                            v.text("dt", age, cap_st)
+                        }
+                        if !rel.name.is_empty() && rel.name != rel.tag_name {
+                            v.text_box("nm", rel.name, .Fill, .Hug, rtitle_st)
+                        }
+                        if !rblocks.is_empty() {
+                            draw_markdown(mut v, "rmd", rblocks.view_of(), p)
+                        }
+                        if !rel.html_url.is_empty() {
+                            v.row("ra", ui.Box { gap: 8.0 }) { mut v =>
+                                v.button_styled("ow", "Open Release", cmp_btn, .OpenUrl { url: rel.html_url.clone() })
+                            }
+                        }
+                    }
+                    i += 1u64
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_issue_detail(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let hero_st = v.style(style_hero_card(p))
+    let card_st = v.style(style_glass_card(p))
+    let field_st = v.style(style_text_field(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let rtitle_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let mono_st = v.style(ui.Style { font: font_mono(), color: .Some(p.accent) })
+    let prim_btn = v.style(style_primary_pill(p))
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    let .Some(it) = s.cur_issue else {
+        v.col("ld", ui.Box { style: card_st }) { mut v =>
+            v.text("t", "Loading issue details...", cap_st)
+        }
+        return
+    }
+
+    let (fg, bg, slbl) = issue_state_colors(p, it)
+    let age = ottagono_core.format_relative_time(it.created_at, s.now_unix_sec)
+
+    v.col("ihero", ui.Box { gap: 8.0, style: hero_st }) { mut v =>
+        v.row("itop", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("il", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                draw_badge(mut v, "st", slbl, fg, bg)
+                v.text("num", "${s.cur_issue_repo} #${it.number}", cap_st)
+            }
+            v.text("ag", age, cap_st)
+        }
+        v.text_box("ti", it.title, .Fill, .Hug, title_st)
+        v.text("au", "Opened by @${it.author}", cap_st)
+        if it.is_pr && !it.head_ref.is_empty() {
+            v.row("br", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                v.text("rf", "${it.head_ref} -> ${it.base_ref}", mono_st)
+                if it.changed_files > 0u64 {
+                    draw_micro_badge(mut v, "a", "+${it.additions}", p.gh_open, p.gh_open_bg)
+                    draw_micro_badge(mut v, "d", "-${it.deletions}", p.gh_closed, p.gh_closed_bg)
+                }
+            }
+        }
+        v.row("acts", ui.Box { gap: 6.0 }) { mut v =>
+            v.button_styled("au_btn", "@${it.author}", cmp_btn, .OpenUserProfile { login: it.author.clone() })
+            if !s.token.is_empty() && !it.is_merged {
+                if it.is_pr && it.state == "open" {
+                    v.button_styled("app", "Approve", cmp_btn, .ApprovePullRequest)
+                    v.button_styled("mrg", "Merge", cmp_btn, .MergePullRequest)
+                }
+                v.button_styled("tog", if it.state == "open" { "Close" } else { "Reopen" }, cmp_btn, .ToggleIssueOpenClose)
+            }
+            if !it.html_url.is_empty() {
+                v.button_styled("web", "Web", cmp_btn, .OpenUrl { url: it.html_url.clone() })
+            }
+        }
+    }
+
+    if it.is_pr {
+        v.row("pr_tabs", ui.Box { gap: 6.0 }) { mut v =>
+            v.button_styled("conv", "Conversation (${s.issue_comments.len()})", v.style(style_chip(p, s.issue_sub == .Conversation)), .SetIssueSubTab { sub: .Conversation })
+            v.button_styled("diff", "Files & Diff (${s.pr_files.len()})", v.style(style_chip(p, s.issue_sub == .Diff)), .SetIssueSubTab { sub: .Diff })
+        }
+    }
+
+    if s.issue_sub == .Diff && it.is_pr {
+        draw_diff_files(mut v, s.pr_files.view_of(), p)
+        return
+    }
+
+    // Body
+    v.col("ibody", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        if it.body.trim().is_empty() {
+            v.text("empty", "No description provided.", cap_st)
+        } else {
+            let blks = ottagono_core.parse_markdown_blocks(it.body, 50u64)
+            draw_markdown(mut v, "imd", blks.view_of(), p)
+        }
+    }
+
+    // Comments
+    if !s.issue_comments.is_empty() {
+        v.text("ch", "Comments (${s.issue_comments.len()})", rtitle_st)
+        let i: u64 = 0u64
+        while i < s.issue_comments.len() {
+            let cm = s.issue_comments[i]
+            let cage = ottagono_core.format_relative_time(cm.created_at, s.now_unix_sec)
+            let cblks = ottagono_core.parse_markdown_blocks(cm.body, 30u64)
+            v.col_ix(i, ui.Box { gap: 6.0, style: card_st }) { mut v =>
+                v.row("cmh", ui.Box { justify: .SpaceBetween }) { mut v =>
+                    v.text("au", "@${cm.author}", rtitle_st)
+                    v.text("dt", cage, cap_st)
+                }
+                draw_markdown(mut v, "cmd", cblks.view_of(), p)
+            }
+            i += 1u64
+        }
+    }
+
+    // Comment composer when signed in
+    if !s.token.is_empty() {
+        v.col("comp", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+            v.text("h", "Add a comment", rtitle_st)
+            v.field("cm_in", "Write a reply...", s.comment_draft, ui.FieldSpec {
+                w: .Fill, h: .Fixed(42.0), style: field_st
+            }) { move txt => .SetCommentDraft { text: move txt } }
+            v.row("cbtns", ui.Box { gap: 8.0 }) { mut v =>
+                v.button_styled("send", "Post Comment", prim_btn, .SubmitComment)
+                v.button_styled("pst", "Paste", cmp_btn, .PasteComment)
+            }
+        }
+    }
+}
+
+priv fn draw_commit_detail(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let hero_st = v.style(style_hero_card(p))
+    let card_st = v.style(style_glass_card(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let body_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    let .Some(cm) = s.cur_commit else {
+        v.col("ld", ui.Box { style: card_st }) { mut v =>
+            v.text("t", "Loading commit diff...", cap_st)
+        }
+        return
+    }
+
+    let age = ottagono_core.format_relative_time(cm.date, s.now_unix_sec)
+    v.col("chero", ui.Box { gap: 8.0, style: hero_st }) { mut v =>
+        v.row("ctop", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            draw_badge(mut v, "sha", cm.short_sha, p.accent, p.accent_dim)
+            v.row("st", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                draw_micro_badge(mut v, "a", "+${cm.additions}", p.gh_open, p.gh_open_bg)
+                draw_micro_badge(mut v, "d", "-${cm.deletions}", p.gh_closed, p.gh_closed_bg)
+            }
+        }
+        v.text_box("ti", cm.message_title, .Fill, .Hug, title_st)
+        if !cm.message_body.is_empty() {
+            v.text_box("bd", cm.message_body, .Fill, .Hug, body_st)
+        }
+        v.text("au", "${cm.author} · ${age} · ${cm.files.len()} files changed", cap_st)
+        v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("cp", "Copy SHA", cmp_btn, .CopyText { text: cm.sha.clone(), label: "Commit SHA copied" })
+            if !cm.html_url.is_empty() {
+                v.button_styled("ow", "Open Web", cmp_btn, .OpenUrl { url: cm.html_url.clone() })
+            }
+        }
+    }
+
+    draw_diff_files(mut v, cm.files.view_of(), p)
+}
+
+priv fn draw_file_viewer(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let card_st = v.style(style_glass_card(p))
+    let code_st = v.style(style_code_block(p))
+    let title_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let mono_st = v.style(ui.Style { font: font_mono(), color: .Some(p.text_primary) })
+    let num_st = v.style(ui.Style { font: font_diff_num(), color: .Some(p.text_muted) })
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    let .Some(fc) = s.cur_file else {
+        v.col("ld", ui.Box { style: card_st }) { mut v =>
+            v.text("t", "Loading file content...", cap_st)
+        }
+        return
+    }
+
+    v.col("fhdr", ui.Box { gap: 6.0, style: card_st }) { mut v =>
+        v.row("top", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text_box("p", fc.path, .Fill, .Hug, title_st)
+            draw_micro_badge(mut v, "sz", ottagono_core.format_bytes(fc.size_bytes), p.text_secondary, p.bg_chip)
+        }
+        v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("cp", "Copy Path", cmp_btn, .CopyText { text: fc.path.clone(), label: "Path copied" })
+            if !fc.html_url.is_empty() {
+                v.button_styled("ow", "Open Web", cmp_btn, .OpenUrl { url: fc.html_url.clone() })
+            }
+        }
+    }
+
+    let lines = fc.text.lines()
+    let max_l = if lines.len() > 260u64 { 260u64 } else { lines.len() }
+    v.col("src", ui.Box { gap: 2.0, style: code_st }) { mut v =>
+        let i: u64 = 0u64
+        while i < max_l {
+            v.row_ix(i, ui.Box { gap: 8.0 }) { mut v =>
+                v.text("n", "${i + 1u64}", num_st)
+                v.text_box("c", lines[i], .Fill, .Hug, mono_st)
+            }
+            i += 1u64
+        }
+        if lines.len() > max_l {
+            v.text("more", "... truncated at 260 lines (${lines.len()} total) — open in browser for full file", cap_st)
+        }
+    }
+}
+
+priv fn draw_account(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let hero_st = v.style(style_hero_card(p))
+    let card_st = v.style(style_glass_card(p))
+    let field_st = v.style(style_text_field(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let rtitle_st = v.style(ui.Style { font: font_row_title(), color: .Some(p.text_primary) })
+    let body_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let code_st = v.style(ui.Style { font: font_display(), color: .Some(p.accent) })
+    let prim_btn = v.style(style_primary_pill(p))
+    let sec_btn = v.style(style_secondary_pill(p))
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    // Current Auth Status
+    v.col("astat", ui.Box { gap: 8.0, style: hero_st }) { mut v =>
+        v.row("ah", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("t", "GitHub Account", title_st)
+            if !s.token.is_empty() {
+                draw_badge(mut v, "ok", "Authenticated", p.gh_open, p.gh_open_bg)
+            } else {
+                draw_badge(mut v, "pb", "Public Only", p.gh_amber, p.gh_amber_bg)
+            }
+        }
+        if !s.token.is_empty() {
+            if s.auth_user is .Some(u) {
+                v.text("u", "Signed in as @${u.login} · ${u.public_repos} public, ${u.private_repos} private repos", body_st)
+            }
+            v.row("so", ui.Box { gap: 8.0 }) { mut v =>
+                v.button_styled("out", "Sign Out & Wipe Token", sec_btn, .SignOut)
+                v.button_styled("cc", "Clear Cache", cmp_btn, .ClearCache)
+            }
+        } else {
+            v.text_box("d", "Sign in with your own GitHub Personal Access Token (Fine-grained or Classic) or OAuth Device Flow. 100% direct HTTPS to api.github.com, zero third-party servers.", .Fill, .Hug, body_st)
+        }
+    }
+
+    // Option 1: 1-Tap Personal Access Token (PAT)
+    v.col("pat_card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.text("h", "1. Personal Access Token (Recommended)", rtitle_st)
+        v.text_box("d", "Use Classic PAT (pre-checked scopes: repo, notifications, workflow, read:user) for full Inbox + private repos + Actions, or Fine-grained PAT for repo-only access.", .Fill, .Hug, cap_st)
+        v.row("pb", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("paste", "Paste PAT", prim_btn, .PastePat)
+            v.button_styled("genc", "Classic PAT", sec_btn, .OpenClassicTokenPage)
+            v.button_styled("genf", "Fine-grained", cmp_btn, .OpenFineTokenPage)
+        }
+    }
+
+    // Option 2: OAuth Device Flow (BYO Client ID)
+    v.col("dev_card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.text("h", "2. OAuth Device Flow (Secretless RFC 8628)", rtitle_st)
+        v.text_box("d", "Enter your GitHub OAuth App Client ID (with Device Flow enabled) to sign in via github.com/login/device with zero client_secret.", .Fill, .Hug, cap_st)
+        v.field("cid", "OAuth Client ID (Ov23li...)", s.device_client_id, ui.FieldSpec {
+            w: .Fill, h: .Fixed(38.0), style: field_st
+        }) { move txt => .SetDeviceClientId { text: move txt } }
+        v.row("db", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("start", if s.device_polling { "Waiting for approval..." } else { "Start Device Flow" }, sec_btn, .StartDeviceFlow)
+        }
+        if s.device_auth is .Some(da) {
+            v.col("dbox", ui.Box { gap: 6.0, style: v.style(style_amber_card(p)) }) { mut v =>
+                v.text("l", "Enter this code at github.com/login/device:", cap_st)
+                v.text("uc", da.user_code, code_st)
+                v.row("da", ui.Box { gap: 8.0 }) { mut v =>
+                    v.button_styled("cp", "Copy Code", prim_btn, .CopyDeviceCode)
+                    v.button_styled("op", "Open Device Page", sec_btn, .OpenUrl { url: da.verification_uri.clone() })
+                }
+            }
+        }
+    }
+
+    // Option 3: Public Username Explorer
+    v.col("pub_card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.text("h", "Public Profile Explorer", rtitle_st)
+        v.text("d", "Browse any public GitHub user without signing in (60 req/hr + 0-cost ETag cache).", cap_st)
+        v.row("pr", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.field("hd", "GitHub username", s.handle_draft, ui.FieldSpec {
+                w: .Fill, h: .Fixed(38.0), style: field_st
+            }) { move txt => .SetHandleDraft { text: move txt } }
+            v.button_styled("ap", "Load", prim_btn, .ApplyHandle)
+        }
+        v.row("pr2", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("ph", "Paste Handle", cmp_btn, .PasteHandle)
+            v.button_styled("cc", "Clear Disk Cache", cmp_btn, .ClearCache)
+        }
+    }
+
+    // Default GitHub Links (Deep Links)
+    v.col("links_card", ui.Box { gap: 8.0, style: card_st }) { mut v =>
+        v.text("h", "Open github.com Links in Ottagono", rtitle_st)
+        v.text_box("d", "Tap below to open Android 'Open by default' settings and enable supported links (github.com) so GitHub URLs anywhere on your phone open directly in Ottagono.", .Fill, .Hug, cap_st)
+        v.row("lb", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("def", "Configure Default Links", prim_btn, .OpenDefaultLinks)
+            v.button_styled("clip", "Open Clipboard URL", cmp_btn, .OpenClipboardLink)
+        }
+    }
+
+    // About Ottagono
+    v.col("about", ui.Box { gap: 4.0, style: card_st }) { mut v =>
+        v.text("h", "Ottagono v0.2.0 · Pure Blood", rtitle_st)
+        v.text("d", "Zero Java · Zero background services · MIT · Official GitHub REST v3 API with ETag caching & deep links.", cap_st)
+    }
+}
+
+priv fn draw_user_profile(s: State, mut v: ui.View<Msg>, p: Palette) {
+    let hero_st = v.style(style_hero_card(p))
+    let card_st = v.style(style_glass_card(p))
+    let sheet_st = v.style(style_editorial_sheet(p))
+    let title_st = v.style(ui.Style { font: font_title(), color: .Some(p.text_primary) })
+    let body_st = v.style(ui.Style { font: font_body(), color: .Some(p.text_secondary) })
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+    let cmp_btn = v.style(style_compact_pill(p))
+
+    v.col("uhero", ui.Box { gap: 8.0, style: hero_st }) { mut v =>
+        if s.profile_user is .Some(u) {
+            let disp = if !u.name.is_empty() { u.name.clone() } else { "@${u.login}" }
+            v.text("nm", disp, title_st)
+            v.text("lg", "@${u.login} · ${u.public_repos} repos · ${u.followers} followers · ${u.following} following", cap_st)
+            if !u.bio.is_empty() {
+                v.text_box("bio", u.bio, .Fill, .Hug, body_st)
+            }
+            if !u.company.is_empty() || !u.location.is_empty() {
+                v.text("loc", "${u.company}  ${u.location}", cap_st)
+            }
+            v.row("ua", ui.Box { gap: 8.0 }) { mut v =>
+                v.button_styled("web", "Open Profile on Web", cmp_btn, .OpenUrl { url: "https://github.com/${u.login}" })
+            }
+        } else {
+            v.text("nm", "@${s.profile_login}", title_st)
+            v.text("ld", if s.busy_count > 0u32 { "Loading profile..." } else { "User profile" }, cap_st)
+        }
+    }
+
+    if s.profile_repos.is_empty() {
+        v.col("pe", ui.Box { style: card_st }) { mut v =>
+            v.text("t", if s.busy_count > 0u32 { "Loading repositories..." } else { "No public repositories." }, cap_st)
+        }
+    } else {
+        v.text("prh", "Public Repositories (${s.profile_repos.len()})", title_st)
+        v.col("psheet", ui.Box { gap: 0.0, style: sheet_st }) { mut v =>
+            let i: u64 = 0u64
+            while i < s.profile_repos.len() {
+                draw_repo_row(mut v, i, s.profile_repos[i], .OpenProfileRepo { idx: i }, i > 0u64, s.now_unix_sec, p)
+                i += 1u64
+            }
+        }
+    }
+}
+
+// --- Root Layout ---
+
+priv fn is_detail_screen(sc: Screen) -> bool {
+    match sc {
+        .Home | .Inbox | .Repos | .Actions => false
+        _ => true
+    }
+}
+
+priv fn screen_title(s: State) -> str {
+    match s.screen {
+        .Home => "Ottagono"
+        .Inbox => "Inbox"
+        .Repos => "Repositories"
+        .Actions => "Actions"
+        .RepoDetail => "Repository"
+        .IssueDetail => if s.cur_issue is .Some(it) { if it.is_pr { "Pull Request" } else { "Issue" } } else { "Thread" }
+        .CommitDetail => "Commit"
+        .FileViewer => "Source"
+        .UserProfile => "@${s.profile_login}"
+        .Account => "Account"
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = ott_palette(s.dark_mode)
+    let bg_st = v.style(style_backdrop(p))
+    let brand_st = v.style(ui.Style { font: font_display(), color: .Some(p.text_primary) })
+    let cmp_btn = v.style(style_compact_pill(p))
+    let scroll_st = v.style(ui.Style { overscroll: .Stretch })
+    let nav_st = v.style(style_floating_nav(p))
+    let cap_st = v.style(ui.Style { font: font_caption(), color: .Some(p.text_muted) })
+
+    let top_pad = if s.inset_top > 12.0 { s.inset_top + 6.0 } else { 44.0 }
+    let bot_pad = if s.inset_bottom > 10.0 { s.inset_bottom + 8.0 } else { 28.0 }
+
+    v.col("root", ui.Box {
+        h: .Fill
+        gap: 10.0
+        pad: ui.Insets { left: 16.0, top: top_pad, right: 16.0, bottom: bot_pad, specified: true }
+        style: bg_st
+    }) { mut v =>
+        // Editorial Top Bar
+        v.row("topbar", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("tl", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                if is_detail_screen(s.screen) {
+                    v.button_styled("bk", "< Back", cmp_btn, .GoBack)
+                }
+                v.text("name", screen_title(s), brand_st)
+            }
+            v.row("tr", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.button_styled("th", if s.dark_mode { "Light" } else { "Dark" }, cmp_btn, .ToggleTheme)
+                v.button_styled("ref", if s.busy_count > 0u32 { "..." } else { "Refresh" }, cmp_btn, .RefreshCurrent)
+            }
+        }
+
+        // Optional status / error toast strip
+        if !s.error_banner.is_empty() {
+            v.col("err", ui.Box { style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0), radius: 12.0, corners: .Squircle, bg: .Some(p.gh_closed_bg) }) }) { mut v =>
+                v.text_box("et", s.error_banner, .Fill, .Hug, v.style(ui.Style { font: font_caption(), color: .Some(p.gh_closed) }))
+            }
+        } else if !s.toast_text.is_empty() {
+            v.row("tst", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+                v.text("tt", s.toast_text, cap_st)
+            }
+        }
+
+        // Scrollable Body with Material 3 Stretch Overscroll
+        v.scroll("body", ui.Box { h: .Fill, gap: 11.0, style: scroll_st }) { mut v =>
+            match s.screen {
+                .Home => draw_home(s, mut v, p)
+                .Inbox => draw_inbox(s, mut v, p)
+                .Repos => draw_repos(s, mut v, p)
+                .Actions => draw_actions_hub(s, mut v, p)
+                .RepoDetail => draw_repo_detail(s, mut v, p)
+                .IssueDetail => draw_issue_detail(s, mut v, p)
+                .CommitDetail => draw_commit_detail(s, mut v, p)
+                .FileViewer => draw_file_viewer(s, mut v, p)
+                .UserProfile => draw_user_profile(s, mut v, p)
+                .Account => draw_account(s, mut v, p)
+            }
+            v.rect("pad_bot", ui.Box { h: .Fixed(12.0) })
+        }
+
+        // Floating Frosted-Glass Navigation Pill
+        let unread = unread_count(s)
+        let inbox_lbl = if unread > 0u64 { "Inbox (${unread})" } else { "Inbox" }
+        v.row("nav_wrap", ui.Box { justify: .Center }) { mut v =>
+            v.row("nav", ui.Box { w: .Hug, gap: 4.0, align: .Center, style: nav_st }) { mut v =>
+                v.button_styled("n_hm", "Home", v.style(style_nav_item(p, s.screen == .Home || s.screen == .Account)), .SelectTab { tab: .Home })
+                v.button_styled("n_in", inbox_lbl, v.style(style_nav_item(p, s.screen == .Inbox)), .SelectTab { tab: .Inbox })
+                v.button_styled("n_rp", "Repos", v.style(style_nav_item(p, s.screen == .Repos || s.screen == .RepoDetail || s.screen == .FileViewer || s.screen == .CommitDetail || s.screen == .IssueDetail)), .SelectTab { tab: .Repos })
+                v.button_styled("n_ac", "Actions", v.style(style_nav_item(p, s.screen == .Actions)), .SelectTab { tab: .Actions })
+            }
+        }
+    }
+}

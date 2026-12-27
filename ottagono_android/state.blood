@@ -1,0 +1,800 @@
+/// Application state, screens, messages, and reducers for Ottagono.
+namespace ottagono_android
+
+@derive(Copy, Eq)
+pub enum Screen {
+    Home
+    Inbox
+    Repos
+    Actions
+    RepoDetail
+    IssueDetail
+    CommitDetail
+    FileViewer
+    UserProfile
+    Account
+}
+
+@derive(Copy, Eq)
+pub enum RepoSubTab {
+    Readme
+    Code
+    Issues
+    Commits
+    CiRel
+}
+
+@derive(Copy, Eq)
+pub enum IssueSubTab {
+    Conversation
+    Diff
+}
+
+pub enum PendingAction {
+    None
+    SyncSystemBars { light_bg: bool }
+    RefreshAll { force: bool }
+    RefreshInbox { force: bool }
+    RefreshActions
+    SearchGitHub { query: str }
+    LoadRepoDetail { full_name: str, sub: RepoSubTab }
+    LoadRepoDir { full_name: str, path: str }
+    LoadFile { full_name: str, path: str }
+    LoadIssueDetail { full_name: str, number: u64, is_pr: bool }
+    LoadCommitDetail { full_name: str, sha: str }
+    LoadWorkflowJobs { full_name: str, run_id: u64 }
+    LoadUserProfile { login: str }
+    StarRepo { full_name: str, star: bool }
+    CreateIssue { full_name: str, title: str, body: str }
+    ApprovePr { full_name: str, number: u64 }
+    MergePr { full_name: str, number: u64 }
+    SavePinnedRepos
+    OpenDefaultLinksSettings
+    OpenClipboardGitHubLink
+    MarkNotificationRead { thread_id: str }
+    MarkAllNotificationsRead
+    PostIssueComment { full_name: str, number: u64, body: str }
+    ToggleIssueState { full_name: str, number: u64, new_state: str }
+    RerunWorkflow { full_name: str, run_id: u64 }
+    PastePatFromClipboard
+    PasteCommentFromClipboard
+    PasteHandleFromClipboard
+    ApplyHandle { handle: str }
+    SignOut
+    ClearCache
+    CopyText { text: str, label: str }
+    OpenUrl { url: str }
+    StartDeviceFlow { client_id: str }
+    PollDeviceFlow
+}
+
+pub enum Msg {
+    SelectTab { tab: Screen }
+    OpenAccount
+    ToggleTheme
+    RefreshCurrent
+    GoBack
+
+    // Inbox
+    SetInboxFilter { filter: ottagono_core.InboxFilter }
+    OpenNotification { idx: u64 }
+    MarkNotifRead { idx: u64 }
+    MarkAllNotifsRead
+
+    // Repos & Search
+    SetRepoFilter { filter: ottagono_core.RepoFilter }
+    SetRepoSort { sort: ottagono_core.RepoSort }
+    SetSearchDraft { text: str }
+    RunGitHubSearch
+    RunTopicExplore { query: str }
+    ClearSearch
+    OpenRepo { idx: u64 }
+    OpenStarredRepo { idx: u64 }
+    OpenSearchRepo { idx: u64 }
+    OpenProfileRepo { idx: u64 }
+    OpenRepoByName { full_name: str }
+    OpenUserProfile { login: str }
+    LoadMoreRepos
+    OpenClipboardLink
+
+    // Repo detail
+    SetRepoSubTab { sub: RepoSubTab }
+    ToggleStarRepo
+    TogglePinRepo
+    ToggleNewIssueForm
+    SetNewIssueTitle { text: str }
+    SetNewIssueBody { text: str }
+    SubmitNewIssue
+    SetIssueStateFilter { closed: bool }
+    SetIssuePrOnly { pr_only: bool }
+    OpenTreeEntry { idx: u64 }
+    CodeGoParent
+    OpenIssue { idx: u64 }
+    OpenCommit { idx: u64 }
+    SelectWorkflowRun { idx: u64 }
+    RerunWorkflow { full_name: str, run_id: u64 }
+
+    // Issue / PR detail
+    SetIssueSubTab { sub: IssueSubTab }
+    SetCommentDraft { text: str }
+    PasteComment
+    SubmitComment
+    ToggleIssueOpenClose
+    ApprovePullRequest
+    MergePullRequest
+
+    // Actions hub
+    SelectHubRun { idx: u64 }
+
+    // Auth / Account
+    PastePat
+    OpenClassicTokenPage
+    OpenFineTokenPage
+    SetHandleDraft { text: str }
+    PasteHandle
+    ApplyHandle
+    SetDeviceClientId { text: str }
+    StartDeviceFlow
+    CopyDeviceCode
+    OpenDefaultLinks
+    SignOut
+    ClearCache
+
+    // Utilities
+    CopyText { text: str, label: str }
+    OpenUrl { url: str }
+}
+
+pub struct State {
+    pub dark_mode: bool = false
+    pub screen: Screen = .Home
+    pub nav_stack: Vec<Screen> = []
+
+    // Auth & Session
+    pub token: str = ""
+    pub browse_user: str = "anomalyco"
+    pub handle_draft: str = "anomalyco"
+    pub auth_user: Option<ottagono_core.AuthUser> = .None
+    pub rate_remaining: u32 = 0xFFFFFFFFu32
+    pub rate_limit: u32 = 0u32
+    pub now_unix_sec: u64 = 0u64
+
+    // OAuth Device Flow (optional BYO client_id)
+    pub device_client_id: str = ""
+    pub device_auth: Option<ottagono_core.DeviceAuthStart> = .None
+    pub device_polling: bool = false
+    pub device_next_poll_ns: u64 = 0u64
+
+    // Home / Repos / Search / Pinned
+    pub repos: Vec<ottagono_core.Repo> = []
+    pub starred_repos: Vec<ottagono_core.Repo> = []
+    pub pinned_repos: Vec<str> = []
+    pub filtered_repos: Vec<u64> = []
+    pub repo_filter: ottagono_core.RepoFilter = .All
+    pub repo_sort: ottagono_core.RepoSort = .Updated
+    pub visible_repo_limit: u64 = 60u64
+    pub search_draft: str = ""
+    pub search_results: Vec<ottagono_core.Repo> = []
+    pub showing_search: bool = false
+
+    // External User Profile Explorer
+    pub profile_login: str = ""
+    pub profile_user: Option<ottagono_core.AuthUser> = .None
+    pub profile_repos: Vec<ottagono_core.Repo> = []
+
+    // Inbox
+    pub notifications: Vec<ottagono_core.Notification> = []
+    pub filtered_notifs: Vec<u64> = []
+    pub inbox_filter: ottagono_core.InboxFilter = .All
+    pub inbox_error: str = ""
+
+    // Global Actions Hub
+    pub hub_runs: Vec<ottagono_core.WorkflowRun> = []
+    pub selected_run_id: u64 = 0u64
+    pub selected_run_jobs: Vec<ottagono_core.WorkflowJob> = []
+
+    // Repo Detail
+    pub cur_repo_full: str = ""
+    pub cur_repo: Option<ottagono_core.Repo> = .None
+    pub cur_repo_starred: bool = false
+    pub repo_sub: RepoSubTab = .Readme
+    pub show_new_issue: bool = false
+    pub new_issue_title: str = ""
+    pub new_issue_body: str = ""
+    pub readme_blocks: Vec<ottagono_core.MdBlock> = []
+    pub readme_loaded: bool = false
+    pub code_path: str = ""
+    pub tree_entries: Vec<ottagono_core.TreeEntry> = []
+    pub repo_issues: Vec<ottagono_core.IssueItem> = []
+    pub issue_closed_only: bool = false
+    pub issue_pr_only: bool = false
+    pub repo_commits: Vec<ottagono_core.CommitItem> = []
+    pub repo_runs: Vec<ottagono_core.WorkflowRun> = []
+    pub repo_releases: Vec<ottagono_core.ReleaseItem> = []
+
+    // File Viewer
+    pub cur_file: Option<ottagono_core.FileContent> = .None
+
+    // Issue / PR Detail
+    pub cur_issue: Option<ottagono_core.IssueItem> = .None
+    pub cur_issue_repo: str = ""
+    pub issue_sub: IssueSubTab = .Conversation
+    pub issue_comments: Vec<ottagono_core.IssueComment> = []
+    pub pr_files: Vec<ottagono_core.PullFile> = []
+    pub comment_draft: str = ""
+
+    // Commit Detail
+    pub cur_commit: Option<ottagono_core.CommitItem> = .None
+
+    // Loading & Feedback
+    pub busy_count: u32 = 0u32
+    pub toast_text: str = ""
+    pub error_banner: str = ""
+
+    // Viewport
+    pub vp_w: f32 = 412.0
+    pub vp_h: f32 = 915.0
+    pub inset_top: f32 = 42.0
+    pub inset_bottom: f32 = 26.0
+    pub pending: PendingAction = .None
+}
+
+pub fn rebuild_lists(mut s: State) {
+    let login = if s.auth_user is .Some(u) { u.login.clone() } else { s.browse_user.clone() }
+    if s.repo_filter == .Starred {
+        s.filtered_repos = ottagono_core.filter_and_sort_repos(
+            s.starred_repos.view_of(), .Starred, s.repo_sort, s.search_draft, login
+        )
+    } else {
+        s.filtered_repos = ottagono_core.filter_and_sort_repos(
+            s.repos.view_of(), s.repo_filter, s.repo_sort, s.search_draft, login
+        )
+    }
+    s.filtered_notifs = ottagono_core.filter_notifications(
+        s.notifications.view_of(), s.inbox_filter
+    )
+}
+
+pub fn unread_count(s: State) -> u64 {
+    let c: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.notifications.len() {
+        if s.notifications[i].unread { c += 1u64 }
+        i += 1u64
+    }
+    c
+}
+
+pub fn owned_stats(s: State) -> (u64, u64, u64, u64) {
+    let login = (if s.auth_user is .Some(u) { u.login.clone() } else { s.browse_user.clone() }).lower()
+    let owned: u64 = 0u64
+    let priv_c: u64 = 0u64
+    let pub_c: u64 = 0u64
+    let own_stars: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.repos.len() {
+        let r = s.repos[i]
+        if r.is_private { priv_c += 1u64 } else { pub_c += 1u64 }
+        if !login.is_empty() && r.owner.lower() == login {
+            owned += 1u64
+            own_stars += r.stargazers_count
+        }
+        i += 1u64
+    }
+    (owned, pub_c, priv_c, own_stars)
+}
+
+pub fn ci_counts(s: State) -> (u64, u64) {
+    let pass: u64 = 0u64
+    let fail_c: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.hub_runs.len() {
+        let c = s.hub_runs[i].conclusion
+        if c == "success" { pass += 1u64 }
+        else if c == "failure" || c == "timed_out" { fail_c += 1u64 }
+        i += 1u64
+    }
+    (pass, fail_c)
+}
+
+priv fn push_screen(mut s: State, next: Screen) {
+    if s.screen != next {
+        s.nav_stack.push(s.screen)
+        s.screen = next
+    }
+}
+
+pub fn pop_screen(mut s: State) -> bool {
+    if s.nav_stack.is_empty() {
+        if s.screen != .Home && s.screen != .Inbox && s.screen != .Repos && s.screen != .Actions {
+            s.screen = .Home
+            return true
+        }
+        return false
+    }
+    let prev = s.nav_stack.pop() catch { NotFound { .. } => .Home }
+    s.screen = prev
+    true
+}
+
+priv fn parent_dir(path: str) -> str {
+    if path.is_empty() { return "" }
+    let i = path.len()
+    while i > 0u64 {
+        i -= 1u64
+        if path.byte(i) == 47u8 {
+            return path[0u64..i].clone()
+        }
+    }
+    ""
+}
+
+pub fn is_repo_pinned(s: State, full_name: str) -> bool {
+    let i: u64 = 0u64
+    while i < s.pinned_repos.len() {
+        if s.pinned_repos[i] == full_name { return true }
+        i += 1u64
+    }
+    false
+}
+
+pub fn is_repo_starred_locally(s: State, full_name: str) -> bool {
+    let i: u64 = 0u64
+    while i < s.starred_repos.len() {
+        if s.starred_repos[i].full_name == full_name { return true }
+        i += 1u64
+    }
+    false
+}
+
+priv fn enter_repo_screen(mut s: State, full_name: str, move repo_opt: Option<ottagono_core.Repo>) {
+    s.cur_repo_full = full_name.clone()
+    s.cur_repo_starred = is_repo_starred_locally(s, full_name)
+    s.cur_repo = move repo_opt
+    s.repo_sub = .Readme
+    s.show_new_issue = false
+    s.new_issue_title = ""
+    s.new_issue_body = ""
+    s.readme_blocks = []
+    s.readme_loaded = false
+    s.code_path = ""
+    s.tree_entries = []
+    s.repo_issues = []
+    s.repo_commits = []
+    s.repo_runs = []
+    s.repo_releases = []
+    s.selected_run_id = 0u64
+    s.selected_run_jobs = []
+    push_screen(mut s, .RepoDetail)
+    s.pending = .LoadRepoDetail { full_name: full_name.clone(), sub: .Readme }
+}
+
+priv fn enter_user_profile(mut s: State, login: str) {
+    s.profile_login = login.clone()
+    s.profile_user = .None
+    s.profile_repos = []
+    push_screen(mut s, .UserProfile)
+    s.pending = .LoadUserProfile { login: login.clone() }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .SelectTab { tab } => {
+            s.nav_stack.clear()
+            s.screen = tab
+            s.error_banner = ""
+            if tab == .Inbox && !s.token.is_empty() && s.notifications.is_empty() {
+                s.pending = .RefreshInbox { force: false }
+            } else if tab == .Actions && s.hub_runs.is_empty() && !s.repos.is_empty() {
+                s.pending = .RefreshActions
+            }
+        }
+        .OpenAccount => {
+            push_screen(mut s, .Account)
+        }
+        .ToggleTheme => {
+            s.dark_mode = !s.dark_mode
+            s.pending = .SyncSystemBars { light_bg: !s.dark_mode }
+        }
+        .RefreshCurrent => {
+            s.error_banner = ""
+            match s.screen {
+                .Inbox => { s.pending = .RefreshInbox { force: true } }
+                .Actions => { s.pending = .RefreshActions }
+                .RepoDetail => {
+                    if !s.cur_repo_full.is_empty() {
+                        s.pending = .LoadRepoDetail { full_name: s.cur_repo_full.clone(), sub: s.repo_sub }
+                    }
+                }
+                .IssueDetail => {
+                    if s.cur_issue is .Some(it) && !s.cur_issue_repo.is_empty() {
+                        s.pending = .LoadIssueDetail { full_name: s.cur_issue_repo.clone(), number: it.number, is_pr: it.is_pr }
+                    }
+                }
+                _ => { s.pending = .RefreshAll { force: true } }
+            }
+        }
+        .GoBack => {
+            let _ = pop_screen(mut s)
+        }
+
+        .SetInboxFilter { filter } => {
+            s.inbox_filter = filter
+            rebuild_lists(mut s)
+        }
+        .OpenNotification { idx } => {
+            if idx < s.notifications.len() {
+                let n = s.notifications[idx]
+                if n.issue_number > 0u64 && !n.repo_full_name.is_empty() {
+                    let is_pr = n.subject_type == "PullRequest"
+                    s.cur_issue_repo = n.repo_full_name.clone()
+                    s.cur_issue = .None
+                    s.issue_comments = []
+                    s.pr_files = []
+                    s.issue_sub = .Conversation
+                    push_screen(mut s, .IssueDetail)
+                    s.pending = .LoadIssueDetail { full_name: n.repo_full_name.clone(), number: n.issue_number, is_pr: is_pr }
+                } else if !n.repo_full_name.is_empty() {
+                    enter_repo_screen(mut s, n.repo_full_name.clone(), move .None)
+                }
+            }
+        }
+        .MarkNotifRead { idx } => {
+            if idx < s.notifications.len() {
+                let tid = s.notifications[idx].id.clone()
+                s.notifications[idx].unread = false
+                rebuild_lists(mut s)
+                s.pending = .MarkNotificationRead { thread_id: move tid }
+            }
+        }
+        .MarkAllNotifsRead => {
+            let i: u64 = 0u64
+            while i < s.notifications.len() {
+                s.notifications[i].unread = false
+                i += 1u64
+            }
+            rebuild_lists(mut s)
+            s.pending = .MarkAllNotificationsRead
+        }
+
+        .SetRepoFilter { filter } => {
+            s.repo_filter = filter
+            s.visible_repo_limit = 60u64
+            s.showing_search = filter == .Explore
+            if filter == .Explore && s.search_results.is_empty() {
+                s.pending = .SearchGitHub { query: "stars:>500 pushed:>2026-12-15" }
+            }
+            rebuild_lists(mut s)
+        }
+        .SetRepoSort { sort } => {
+            s.repo_sort = sort
+            s.visible_repo_limit = 60u64
+            rebuild_lists(mut s)
+        }
+        .LoadMoreRepos => {
+            s.visible_repo_limit += 60u64
+        }
+        .SetSearchDraft { text } => {
+            s.search_draft = move text
+            if s.search_draft.trim().is_empty() && s.repo_filter != .Explore {
+                s.showing_search = false
+            }
+            rebuild_lists(mut s)
+        }
+        .RunGitHubSearch => {
+            let q = s.search_draft.trim()
+            if q.starts_with("@") && q.len() > 1u64 && !q.contains(" ") {
+                enter_user_profile(mut s, q[1u64..q.len()].clone())
+            } else if q.contains("/") && !q.contains(" ") && !q.starts_with("http") {
+                enter_repo_screen(mut s, q, move .None)
+            } else if !q.is_empty() {
+                s.showing_search = true
+                s.pending = .SearchGitHub { query: move q }
+            }
+        }
+        .RunTopicExplore { query } => {
+            s.repo_filter = .Explore
+            s.showing_search = true
+            s.search_results = []
+            s.pending = .SearchGitHub { query: move query }
+        }
+        .ClearSearch => {
+            s.search_draft = ""
+            if s.repo_filter == .Explore {
+                s.repo_filter = .All
+            }
+            s.showing_search = false
+            s.search_results = []
+            rebuild_lists(mut s)
+        }
+        .OpenClipboardLink => {
+            s.pending = .OpenClipboardGitHubLink
+        }
+        .OpenRepo { idx } => {
+            if idx < s.repos.len() {
+                let r = s.repos[idx]
+                let copy_r = ottagono_core.Repo {
+                    id: r.id, name: r.name.clone(), full_name: r.full_name.clone(), owner: r.owner.clone(),
+                    description: r.description.clone(), language: r.language.clone(), default_branch: r.default_branch.clone(),
+                    updated_at: r.updated_at.clone(), html_url: r.html_url.clone(),
+                    stargazers_count: r.stargazers_count, forks_count: r.forks_count, open_issues_count: r.open_issues_count,
+                    is_private: r.is_private, is_fork: r.is_fork, is_archived: r.is_archived, is_starred: r.is_starred
+                }
+                enter_repo_screen(mut s, r.full_name.clone(), move .Some(move copy_r))
+            }
+        }
+        .OpenStarredRepo { idx } => {
+            if idx < s.starred_repos.len() {
+                let r = s.starred_repos[idx]
+                let copy_r = ottagono_core.Repo {
+                    id: r.id, name: r.name.clone(), full_name: r.full_name.clone(), owner: r.owner.clone(),
+                    description: r.description.clone(), language: r.language.clone(), default_branch: r.default_branch.clone(),
+                    updated_at: r.updated_at.clone(), html_url: r.html_url.clone(),
+                    stargazers_count: r.stargazers_count, forks_count: r.forks_count, open_issues_count: r.open_issues_count,
+                    is_private: r.is_private, is_fork: r.is_fork, is_archived: r.is_archived, is_starred: true
+                }
+                enter_repo_screen(mut s, r.full_name.clone(), move .Some(move copy_r))
+            }
+        }
+        .OpenSearchRepo { idx } => {
+            if idx < s.search_results.len() {
+                let r = s.search_results[idx]
+                let copy_r = ottagono_core.Repo {
+                    id: r.id, name: r.name.clone(), full_name: r.full_name.clone(), owner: r.owner.clone(),
+                    description: r.description.clone(), language: r.language.clone(), default_branch: r.default_branch.clone(),
+                    updated_at: r.updated_at.clone(), html_url: r.html_url.clone(),
+                    stargazers_count: r.stargazers_count, forks_count: r.forks_count, open_issues_count: r.open_issues_count,
+                    is_private: r.is_private, is_fork: r.is_fork, is_archived: r.is_archived, is_starred: r.is_starred
+                }
+                enter_repo_screen(mut s, r.full_name.clone(), move .Some(move copy_r))
+            }
+        }
+        .OpenProfileRepo { idx } => {
+            if idx < s.profile_repos.len() {
+                let r = s.profile_repos[idx]
+                let copy_r = ottagono_core.Repo {
+                    id: r.id, name: r.name.clone(), full_name: r.full_name.clone(), owner: r.owner.clone(),
+                    description: r.description.clone(), language: r.language.clone(), default_branch: r.default_branch.clone(),
+                    updated_at: r.updated_at.clone(), html_url: r.html_url.clone(),
+                    stargazers_count: r.stargazers_count, forks_count: r.forks_count, open_issues_count: r.open_issues_count,
+                    is_private: r.is_private, is_fork: r.is_fork, is_archived: r.is_archived, is_starred: r.is_starred
+                }
+                enter_repo_screen(mut s, r.full_name.clone(), move .Some(move copy_r))
+            }
+        }
+        .OpenRepoByName { full_name } => {
+            if !full_name.is_empty() {
+                enter_repo_screen(mut s, full_name, move .None)
+            }
+        }
+        .OpenUserProfile { login } => {
+            if !login.is_empty() {
+                enter_user_profile(mut s, login)
+            }
+        }
+
+        .SetRepoSubTab { sub } => {
+            s.repo_sub = sub
+            if !s.cur_repo_full.is_empty() {
+                s.pending = .LoadRepoDetail { full_name: s.cur_repo_full.clone(), sub: sub }
+            }
+        }
+        .ToggleStarRepo => {
+            if !s.cur_repo_full.is_empty() && !s.token.is_empty() {
+                let next_star = !s.cur_repo_starred
+                s.cur_repo_starred = next_star
+                s.pending = .StarRepo { full_name: s.cur_repo_full.clone(), star: next_star }
+            }
+        }
+        .TogglePinRepo => {
+            if !s.cur_repo_full.is_empty() {
+                let next_pins: Vec<str> = []
+                let removed = false
+                let i: u64 = 0u64
+                while i < s.pinned_repos.len() {
+                    if s.pinned_repos[i] == s.cur_repo_full {
+                        removed = true
+                    } else {
+                        next_pins.push(s.pinned_repos[i].clone())
+                    }
+                    i += 1u64
+                }
+                if !removed && next_pins.len() < 8u64 {
+                    next_pins.push(s.cur_repo_full.clone())
+                }
+                s.pinned_repos = move next_pins
+                s.toast_text = if removed { "Unpinned from Home" } else { "Pinned to Home" }
+                s.pending = .SavePinnedRepos
+            }
+        }
+        .ToggleNewIssueForm => {
+            s.show_new_issue = !s.show_new_issue
+        }
+        .SetNewIssueTitle { text } => {
+            s.new_issue_title = move text
+        }
+        .SetNewIssueBody { text } => {
+            s.new_issue_body = move text
+        }
+        .SubmitNewIssue => {
+            let t = s.new_issue_title.trim()
+            if !t.is_empty() && !s.cur_repo_full.is_empty() && !s.token.is_empty() {
+                let b = s.new_issue_body.trim()
+                s.show_new_issue = false
+                s.new_issue_title = ""
+                s.new_issue_body = ""
+                s.pending = .CreateIssue { full_name: s.cur_repo_full.clone(), title: move t, body: move b }
+            }
+        }
+        .SetIssueStateFilter { closed } => {
+            s.issue_closed_only = closed
+            if !s.cur_repo_full.is_empty() {
+                s.pending = .LoadRepoDetail { full_name: s.cur_repo_full.clone(), sub: .Issues }
+            }
+        }
+        .SetIssuePrOnly { pr_only } => {
+            s.issue_pr_only = pr_only
+        }
+        .OpenTreeEntry { idx } => {
+            if idx < s.tree_entries.len() && !s.cur_repo_full.is_empty() {
+                let ent = s.tree_entries[idx]
+                if ent.is_dir {
+                    s.code_path = ent.path.clone()
+                    s.pending = .LoadRepoDir { full_name: s.cur_repo_full.clone(), path: ent.path.clone() }
+                } else {
+                    s.cur_file = .None
+                    push_screen(mut s, .FileViewer)
+                    s.pending = .LoadFile { full_name: s.cur_repo_full.clone(), path: ent.path.clone() }
+                }
+            }
+        }
+        .CodeGoParent => {
+            if !s.code_path.is_empty() && !s.cur_repo_full.is_empty() {
+                let up = parent_dir(s.code_path)
+                s.code_path = up.clone()
+                s.pending = .LoadRepoDir { full_name: s.cur_repo_full.clone(), path: move up }
+            }
+        }
+        .OpenIssue { idx } => {
+            if idx < s.repo_issues.len() && !s.cur_repo_full.is_empty() {
+                let it = s.repo_issues[idx]
+                let num = it.number
+                let is_pr = it.is_pr
+                s.cur_issue_repo = s.cur_repo_full.clone()
+                s.cur_issue = .None
+                s.issue_comments = []
+                s.pr_files = []
+                s.issue_sub = .Conversation
+                s.comment_draft = ""
+                push_screen(mut s, .IssueDetail)
+                s.pending = .LoadIssueDetail { full_name: s.cur_repo_full.clone(), number: num, is_pr: is_pr }
+            }
+        }
+        .OpenCommit { idx } => {
+            if idx < s.repo_commits.len() && !s.cur_repo_full.is_empty() {
+                let sha = s.repo_commits[idx].sha.clone()
+                s.cur_commit = .None
+                push_screen(mut s, .CommitDetail)
+                s.pending = .LoadCommitDetail { full_name: s.cur_repo_full.clone(), sha: move sha }
+            }
+        }
+        .SelectWorkflowRun { idx } => {
+            if idx < s.repo_runs.len() && !s.cur_repo_full.is_empty() {
+                let rid = s.repo_runs[idx].id
+                if s.selected_run_id == rid {
+                    s.selected_run_id = 0u64
+                    s.selected_run_jobs = []
+                } else {
+                    s.selected_run_id = rid
+                    s.selected_run_jobs = []
+                    s.pending = .LoadWorkflowJobs { full_name: s.cur_repo_full.clone(), run_id: rid }
+                }
+            }
+        }
+        .SelectHubRun { idx } => {
+            if idx < s.hub_runs.len() {
+                let r = s.hub_runs[idx]
+                if s.selected_run_id == r.id {
+                    s.selected_run_id = 0u64
+                    s.selected_run_jobs = []
+                } else {
+                    s.selected_run_id = r.id
+                    s.selected_run_jobs = []
+                    s.pending = .LoadWorkflowJobs { full_name: r.repo_full_name.clone(), run_id: r.id }
+                }
+            }
+        }
+        .RerunWorkflow { full_name, run_id } => {
+            s.pending = .RerunWorkflow { full_name: move full_name, run_id: run_id }
+        }
+
+        .SetIssueSubTab { sub } => {
+            s.issue_sub = sub
+        }
+        .SetCommentDraft { text } => {
+            s.comment_draft = move text
+        }
+        .PasteComment => {
+            s.pending = .PasteCommentFromClipboard
+        }
+        .SubmitComment => {
+            let txt = s.comment_draft.trim()
+            if !txt.is_empty() && !s.cur_issue_repo.is_empty() {
+                if s.cur_issue is .Some(it) {
+                    s.pending = .PostIssueComment { full_name: s.cur_issue_repo.clone(), number: it.number, body: move txt }
+                }
+            }
+        }
+        .ToggleIssueOpenClose => {
+            if s.cur_issue is .Some(it) && !s.cur_issue_repo.is_empty() {
+                let next_st = if it.state == "open" { "closed" } else { "open" }
+                s.pending = .ToggleIssueState { full_name: s.cur_issue_repo.clone(), number: it.number, new_state: next_st }
+            }
+        }
+        .ApprovePullRequest => {
+            if s.cur_issue is .Some(it) && it.is_pr && !s.cur_issue_repo.is_empty() && !s.token.is_empty() {
+                s.pending = .ApprovePr { full_name: s.cur_issue_repo.clone(), number: it.number }
+            }
+        }
+        .MergePullRequest => {
+            if s.cur_issue is .Some(it) && it.is_pr && !s.cur_issue_repo.is_empty() && !s.token.is_empty() {
+                s.pending = .MergePr { full_name: s.cur_issue_repo.clone(), number: it.number }
+            }
+        }
+
+        .PastePat => {
+            s.pending = .PastePatFromClipboard
+        }
+        .OpenClassicTokenPage => {
+            s.pending = .OpenUrl { url: "https://github.com/settings/tokens/new?description=Ottagono&scopes=repo,notifications,workflow,read:user" }
+        }
+        .OpenFineTokenPage => {
+            s.pending = .OpenUrl { url: "https://github.com/settings/tokens?type=beta" }
+        }
+        .SetHandleDraft { text } => {
+            s.handle_draft = move text
+        }
+        .PasteHandle => {
+            s.pending = .PasteHandleFromClipboard
+        }
+        .ApplyHandle => {
+            let h = s.handle_draft.trim()
+            if !h.is_empty() {
+                s.browse_user = h.clone()
+                s.pending = .ApplyHandle { handle: move h }
+            }
+        }
+        .SetDeviceClientId { text } => {
+            s.device_client_id = move text
+        }
+        .StartDeviceFlow => {
+            let cid = s.device_client_id.trim()
+            if !cid.is_empty() {
+                s.pending = .StartDeviceFlow { client_id: move cid }
+            } else {
+                s.toast_text = "Enter an OAuth App Client ID first"
+            }
+        }
+        .CopyDeviceCode => {
+            if s.device_auth is .Some(da) {
+                s.pending = .CopyText { text: da.user_code.clone(), label: "Device code copied" }
+            }
+        }
+        .OpenDefaultLinks => {
+            s.pending = .OpenDefaultLinksSettings
+        }
+        .SignOut => {
+            s.pending = .SignOut
+        }
+        .ClearCache => {
+            s.pending = .ClearCache
+        }
+        .CopyText { text, label } => {
+            s.pending = .CopyText { text: move text, label: move label }
+        }
+        .OpenUrl { url } => {
+            s.pending = .OpenUrl { url: move url }
+        }
+    }
+    move cmds
+}

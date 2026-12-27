@@ -1,0 +1,53 @@
+Package {
+    name: "ottagono_android"
+    entry: "ottagono_android.main"
+    deps: [
+        Dep { name: "ottagono_core", source: .Path { path: "../ottagono_core" } }
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        }
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true }
+        Dep { name: "motion", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "blood_android_open",
+            "blood_android_close",
+            "blood_android_event",
+            "blood_android_snapshot",
+            "ottagono_host_get_insets",
+            "ottagono_host_set_light_bars",
+            "ottagono_host_now_unix_sec",
+            "ottagono_host_open_url",
+            "ottagono_host_open_app_settings",
+            "ottagono_host_take_launch_url",
+            "ottagono_host_clipboard_get",
+            "ottagono_host_clipboard_set",
+            "ottagono_host_storage_read",
+            "ottagono_host_storage_write",
+            "ottagono_host_storage_delete",
+            "ottagono_host_http_start",
+            "ottagono_host_http_status",
+            "ottagono_host_http_meta",
+            "ottagono_host_http_take_body",
+            "ottagono_host_http_take_etag",
+        ]
+        common: Link {
+            c_sources: [
+                "android/host/native_activity.c",
+                "android/host/vulkan_android.c",
+                "android/host/vulkan_text_android.c",
+                "android/host/text_android.c",
+                "android/host/text_atlas_android.c",
+                "android/host/bootstrap_android.c",
+                "android/host/ottagono_bridge.c",
+            ]
+            include_dirs: ["android", "android/host"]
+            c_flags: ["-std=c23", "-O2"]
+            libs: ["android", "log", "m", "dl"]
+        }
+    }
+}

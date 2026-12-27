@@ -1,0 +1,415 @@
+/// Formatting, Base64 decoding, URL helpers, and language colors for Ottagono.
+namespace ottagono_core
+
+/// Decodes RFC 4648 Base64 ignoring whitespace/newlines (as returned by GitHub /contents API).
+pub fn decode_base64(input: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let buf: u32 = 0u32
+    let bits: u32 = 0u32
+    let i: u64 = 0u64
+    let n = input.len()
+    while i < n {
+        let c = input.byte(i)
+        let val: i32 = if c >= 65u8 && c <= 90u8 {
+            (c - 65u8).to_i32()
+        } else if c >= 97u8 && c <= 122u8 {
+            (c - 97u8 + 26u8).to_i32()
+        } else if c >= 48u8 && c <= 57u8 {
+            (c - 48u8 + 52u8).to_i32()
+        } else if c == 43u8 {
+            62i32
+        } else if c == 47u8 {
+            63i32
+        } else if c == 61u8 {
+            -2i32
+        } else {
+            -1i32
+        }
+        if val == -2i32 {
+            break
+        }
+        if val >= 0i32 {
+            buf = (buf << 6u32) | val.to_u32()
+            bits += 6u32
+            if bits >= 8u32 {
+                bits -= 8u32
+                let b = ((buf >> bits) & 0xFFu32).to_u8()
+                out.push_byte(b)
+            }
+        }
+        i += 1u64
+    }
+    if (try out.to_str()) is .Ok(s) {
+        s
+    } else {
+        "[Binary file — open in browser to view]"
+    }
+}
+
+/// Formats counts compactly: 950 -> "950", 1420 -> "1.4k", 12500 -> "12.5k".
+pub fn format_compact(n: u64) -> str {
+    if n < 1000u64 {
+        "${n}"
+    } else if n < 1_000_000u64 {
+        let whole = n / 1000u64
+        let tenth = (n % 1000u64) / 100u64
+        if tenth == 0u64 { "${whole}k" } else { "${whole}.${tenth}k" }
+    } else {
+        let whole = n / 1_000_000u64
+        let tenth = (n % 1_000_000u64) / 100_000u64
+        if tenth == 0u64 { "${whole}M" } else { "${whole}.${tenth}M" }
+    }
+}
+
+/// Formats byte sizes cleanly: 820 B, 14.2 KB, 2.4 MB.
+pub fn format_bytes(b: u64) -> str {
+    if b < 1024u64 {
+        "${b} B"
+    } else if b < 1_048_576u64 {
+        let kb10 = (b * 10u64) / 1024u64
+        "${kb10 / 10u64}.${kb10 % 10u64} KB"
+    } else {
+        let mb10 = (b * 10u64) / 1_048_576u64
+        "${mb10 / 10u64}.${mb10 % 10u64} MB"
+    }
+}
+
+/// Shortens an ISO-8601 timestamp ("2026-12-27T17:45:12Z") into readable compact form ("2026-12-27 17:45").
+pub fn format_iso_short(iso: str) -> str {
+    if iso.len() >= 16u64 {
+        let date_part = iso[0u64..10u64].clone()
+        let time_part = iso[11u64..16u64].clone()
+        "${date_part} ${time_part}"
+    } else if iso.len() >= 10u64 {
+        iso[0u64..10u64].clone()
+    } else {
+        iso.clone()
+    }
+}
+
+/// Parses a GitHub ISO-8601 UTC timestamp ("YYYY-MM-DDTHH:MM:SSZ") into approximate minutes since 2020-01-01.
+priv fn parse_u64_slice(s: str, a: u64, b: u64) -> u64 {
+    if b > s.len() || a >= b { return 0u64 }
+    let v: u64 = 0u64
+    let i = a
+    while i < b {
+        let ch = s.byte(i)
+        if ch >= 48u8 && ch <= 57u8 {
+            v = v * 10u64 + (ch - 48u8).to_u64()
+        }
+        i += 1u64
+    }
+    v
+}
+
+/// Formats relative age given ISO-8601 timestamp and current Unix epoch seconds.
+pub fn format_relative_time(iso: str, now_unix_sec: u64) -> str {
+    if iso.len() < 19u64 || now_unix_sec == 0u64 {
+        return format_iso_short(iso)
+    }
+    let yr = parse_u64_slice(iso, 0u64, 4u64)
+    let mo = parse_u64_slice(iso, 5u64, 7u64)
+    let dy = parse_u64_slice(iso, 8u64, 10u64)
+    let hr = parse_u64_slice(iso, 11u64, 13u64)
+    let mn = parse_u64_slice(iso, 14u64, 16u64)
+    let sc = parse_u64_slice(iso, 17u64, 19u64)
+    if yr < 1970u64 || mo < 1u64 || mo > 12u64 || dy < 1u64 || dy > 31u64 {
+        return format_iso_short(iso)
+    }
+    // Exact Howard Hinnant civil-from-days formula (UTC)
+    let y = if mo <= 2u64 { yr - 1u64 } else { yr }
+    let era = y / 400u64
+    let yoe = y - era * 400u64
+    let mp = if mo > 2u64 { mo - 3u64 } else { mo + 9u64 }
+    let doy = (153u64 * mp + 2u64) / 5u64 + dy - 1u64
+    let doe = yoe * 365u64 + yoe / 4u64 - yoe / 100u64 + doy
+    let days_since_0 = era * 146097u64 + doe
+    if days_since_0 < 719468u64 { return format_iso_short(iso) }
+    let ts = (days_since_0 - 719468u64) * 86400u64 + hr * 3600u64 + mn * 60u64 + sc
+    if ts >= now_unix_sec {
+        return "just now"
+    }
+    let diff = now_unix_sec - ts
+    if diff < 60u64 {
+        "just now"
+    } else if diff < 3600u64 {
+        "${diff / 60u64}m ago"
+    } else if diff < 86400u64 {
+        "${diff / 3600u64}h ago"
+    } else if diff < 2_592_000u64 {
+        "${diff / 86400u64}d ago"
+    } else if diff < 31_536_000u64 {
+        "${diff / 2_592_000u64}mo ago"
+    } else {
+        "${diff / 31_536_000u64}y ago"
+    }
+}
+
+/// Extracts trailing numeric ID from a GitHub API URL like ".../issues/42" or ".../pulls/17".
+pub fn extract_trailing_number(url: str) -> u64 {
+    let n = url.len()
+    if n == 0u64 { return 0u64 }
+    let end = n
+    while end > 0u64 && url.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    let start = end
+    while start > 0u64 {
+        let ch = url.byte(start - 1u64)
+        if ch >= 48u8 && ch <= 57u8 {
+            start -= 1u64
+        } else {
+            break
+        }
+    }
+    if start == end { return 0u64 }
+    parse_u64_slice(url, start, end)
+}
+
+/// Returns a tasteful RGB hex color for common programming languages (GitHub Linguist palette).
+pub fn language_color_rgb(lang: str) -> u32 {
+    if lang == "Blood" { 0xC67139u32 }
+    else if lang == "Rust" { 0xDEA584u32 }
+    else if lang == "C" { 0x555555u32 }
+    else if lang == "C++" { 0xF34B7Du32 }
+    else if lang == "Python" { 0x3572A5u32 }
+    else if lang == "TypeScript" { 0x3178C6u32 }
+    else if lang == "JavaScript" { 0xF1E05Au32 }
+    else if lang == "Go" { 0x00ADD8u32 }
+    else if lang == "Kotlin" { 0xA97BFFu32 }
+    else if lang == "Java" { 0xB07219u32 }
+    else if lang == "Swift" { 0xF05138u32 }
+    else if lang == "Shell" { 0x89E051u32 }
+    else if lang == "Zig" { 0xEC915Cu32 }
+    else if lang == "HTML" { 0xE34C26u32 }
+    else if lang == "CSS" { 0x563D7Cu32 }
+    else if lang == "Dockerfile" { 0x384D54u32 }
+    else { 0x82796Au32 }
+}
+
+/// Truncates a string cleanly on a UTF-8 character boundary to at most max_bytes bytes.
+pub fn truncate_utf8(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let cut = s.floor_char_boundary(max_bytes)
+    let prefix = s[0u64..cut].clone()
+    "${prefix}..."
+}
+
+/// Percent-encodes a query or path segment safely for GitHub REST URLs.
+pub fn url_encode_query(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let hex = "0123456789ABCDEF"
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let c = s.byte(i)
+        let safe = (c >= 65u8 && c <= 90u8) ||
+                   (c >= 97u8 && c <= 122u8) ||
+                   (c >= 48u8 && c <= 57u8) ||
+                   c == 45u8 || c == 95u8 || c == 46u8 || c == 126u8
+        if safe {
+            out.push_byte(c)
+        } else if c == 32u8 {
+            out.push_byte(43u8)
+        } else {
+            out.push_byte(37u8)
+            out.push_byte(hex.byte(((c >> 4u8) & 0x0Fu8).to_u64()))
+            out.push_byte(hex.byte((c & 0x0Fu8).to_u64()))
+        }
+        i += 1u64
+    }
+    if (try out.to_str()) is .Ok(res) { res } else { "" }
+}
+
+/// Encodes a JSON string value with proper escaping (quotes, backslashes, control chars).
+pub fn json_escape_string(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(34u8)
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let c = s.byte(i)
+        if c == 34u8 {
+            out.push_str("\\\"")
+        } else if c == 92u8 {
+            out.push_str("\\\\")
+        } else if c == 10u8 {
+            out.push_str("\\n")
+        } else if c == 13u8 {
+            out.push_str("\\r")
+        } else if c == 9u8 {
+            out.push_str("\\t")
+        } else if c >= 32u8 {
+            out.push_byte(c)
+        }
+        i += 1u64
+    }
+    out.push_byte(34u8)
+    if (try out.to_str()) is .Ok(res) { res } else { "\"\"" }
+}
+
+/// Filters and sorts repository indices cleanly without cloning Repo structs.
+pub fn filter_and_sort_repos(repos: [Repo], filter: RepoFilter, sort: RepoSort, query: str, owner_login: str) -> Vec<u64> {
+    let q = query.trim().lower()
+    let ol = owner_login.lower()
+    let idxs: Vec<u64> = []
+    let i: u64 = 0u64
+    while i < repos.len() {
+        let r = repos[i]
+        let keep = match filter {
+            .All => true
+            .Mine => ol.is_empty() || r.owner.lower() == ol
+            .Private => r.is_private
+            .Starred => true
+            .Explore => true
+        }
+        if keep && !q.is_empty() {
+            let fn_l = r.full_name.lower()
+            let desc_l = r.description.lower()
+            let lang_l = r.language.lower()
+            if !fn_l.contains(q) && !desc_l.contains(q) && !lang_l.contains(q) {
+                keep = false
+            }
+        }
+        if keep {
+            idxs.push(i)
+        }
+        i += 1u64
+    }
+    // Insertion sort on repo lists (<= 1000 items), deterministic and zero-alloc
+    let k: u64 = 1u64
+    while k < idxs.len() {
+        let cur = idxs[k]
+        let j = k
+        while j > 0u64 {
+            let prev = idxs[j - 1u64]
+            let swap = match sort {
+                .Updated => repos[cur].updated_at > repos[prev].updated_at
+                .Stars => repos[cur].stargazers_count > repos[prev].stargazers_count
+                .Name => repos[cur].name.lower() < repos[prev].name.lower()
+            }
+            if swap {
+                idxs[j] = prev
+                j -= 1u64
+            } else {
+                break
+            }
+        }
+        idxs[j] = cur
+        k += 1u64
+    }
+    move idxs
+}
+
+/// Filters notifications by InboxFilter.
+pub fn filter_notifications(notifs: [Notification], filter: InboxFilter) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let i: u64 = 0u64
+    while i < notifs.len() {
+        let n = notifs[i]
+        let keep = match filter {
+            .All => true
+            .Unread => n.unread
+            .PullRequests => n.subject_type == "PullRequest"
+            .Issues => n.subject_type == "Issue"
+        }
+        if keep {
+            out.push(i)
+        }
+        i += 1u64
+    }
+    move out
+}
+
+priv fn strip_query_and_frag(s: str) -> str {
+    let n = s.len()
+    let cut = n
+    let i: u64 = 0u64
+    while i < n {
+        let c = s.byte(i)
+        if c == 63u8 || c == 35u8 { // '?' or '#'
+            cut = i
+            break
+        }
+        i += 1u64
+    }
+    s[0u64..cut].clone()
+}
+
+/// Parses any https://github.com/... deep link into a typed navigation target.
+pub fn parse_github_url(raw_url: str) -> GitHubLinkTarget {
+    let clean = strip_query_and_frag(raw_url.trim())
+    let rest = if clean.starts_with("https://github.com/") {
+        clean[19u64..clean.len()].clone()
+    } else if clean.starts_with("http://github.com/") {
+        clean[18u64..clean.len()].clone()
+    } else if clean.starts_with("https://www.github.com/") {
+        clean[23u64..clean.len()].clone()
+    } else if clean.starts_with("http://www.github.com/") {
+        clean[22u64..clean.len()].clone()
+    } else {
+        return .None
+    }
+
+    let raw_parts = rest.split("/")
+    let segs: Vec<str> = []
+    let i: u64 = 0u64
+    while i < raw_parts.len() {
+        let seg = raw_parts[i].trim()
+        if !seg.is_empty() {
+            segs.push(move seg)
+        }
+        i += 1u64
+    }
+    if segs.is_empty() { return .None }
+
+    let owner = segs[0u64].clone()
+    // Ignore top-level non-user GitHub web sections
+    if owner == "settings" || owner == "notifications" || owner == "explore" ||
+       owner == "login" || owner == "signup" || owner == "marketplace" ||
+       owner == "sponsors" || owner == "topics" || owner == "search" {
+        return .None
+    }
+    if segs.len() == 1u64 {
+        return .User { login: move owner }
+    }
+
+    let repo = segs[1u64].clone()
+    let repo_clean = if repo.ends_with(".git") && repo.len() > 4u64 {
+        repo[0u64..(repo.len() - 4u64)].clone()
+    } else {
+        move repo
+    }
+    let full = "${owner}/${repo_clean}"
+    if segs.len() == 2u64 {
+        return .Repo { full_name: move full }
+    }
+
+    let sec = segs[2u64]
+    if (sec == "issues" || sec == "pull" || sec == "pulls") && segs.len() >= 4u64 {
+        let num = parse_u64_slice(segs[3u64], 0u64, segs[3u64].len())
+        if num > 0u64 {
+            return .Issue { full_name: move full, number: num, is_pr: sec == "pull" || sec == "pulls" }
+        }
+    } else if sec == "commit" && segs.len() >= 4u64 {
+        return .Commit { full_name: move full, sha: segs[3u64].clone() }
+    } else if (sec == "blob" || sec == "tree") && segs.len() >= 5u64 {
+        // segs[3] is branch/ref, segs[4..] is file/dir path
+        let pb = std.bytes.Bytes.new()
+        let k: u64 = 4u64
+        while k < segs.len() {
+            if k > 4u64 { pb.push_byte(47u8) }
+            pb.push_str(segs[k])
+            k += 1u64
+        }
+        let path_str = if (try pb.to_str()) is .Ok(ps) { ps } else { "" }
+        if sec == "blob" {
+            return .RepoFile { full_name: move full, path: move path_str }
+        } else {
+            return .RepoCode { full_name: move full, path: move path_str }
+        }
+    } else if sec == "actions" || sec == "releases" {
+        return .RepoCiRel { full_name: move full }
+    }
+    .Repo { full_name: move full }
+}

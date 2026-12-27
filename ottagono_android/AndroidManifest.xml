@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.tedin7.ottagono"
+    android:versionCode="2"
+    android:versionName="0.2.0">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+
+    <!-- Vulkan 1.1 hardware rendering for Blood ui.android -->
+    <uses-feature android:name="android.hardware.vulkan.version" android:required="true" android:version="0x401000" />
+
+    <!-- Strictly minimal permission: HTTPS to official api.github.com & github.com only -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:label="Ottagono"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:hasCode="false"
+        android:extractNativeLibs="false"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:enableOnBackInvokedCallback="false">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|density">
+            <meta-data android:name="android.app.lib_name" android:value="ottagono" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Deep links: open github.com URLs directly inside Ottagono -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="github.com" />
+                <data android:scheme="https" android:host="www.github.com" />
+                <data android:scheme="http" android:host="github.com" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

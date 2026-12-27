@@ -1,0 +1,84 @@
+/// Pure-Blood unified diff parser for PRs and commits.
+namespace ottagono_core
+
+priv fn parse_hunk_start(line: str, marker: u8) -> u32 {
+    let n = line.len()
+    let i: u64 = 0u64
+    while i < n {
+        if line.byte(i) == marker {
+            let j = i + 1u64
+            let val: u32 = 0u32
+            let any = false
+            while j < n {
+                let c = line.byte(j)
+                if c >= 48u8 && c <= 57u8 {
+                    val = val * 10u32 + (c - 48u8).to_u32()
+                    any = true
+                    j += 1u64
+                } else {
+                    break
+                }
+            }
+            if any { return val }
+        }
+        i += 1u64
+    }
+    1u32
+}
+
+/// Parses a GitHub unified diff patch into typed lines with old/new line numbers.
+pub fn parse_unified_diff(patch: str, max_lines: u64) -> Vec<DiffLine> {
+    let out: Vec<DiffLine> = []
+    if patch.is_empty() { return move out }
+    let lines = patch.lines()
+    let old_ln: u32 = 0u32
+    let new_ln: u32 = 0u32
+    let i: u64 = 0u64
+    while i < lines.len() && out.len() < max_lines {
+        let ln = lines[i]
+        if ln.starts_with("@@") {
+            old_ln = parse_hunk_start(ln, 45u8) // '-'
+            new_ln = parse_hunk_start(ln, 43u8) // '+'
+            out.push(DiffLine {
+                kind: .Hunk
+                old_line: 0u32
+                new_line: 0u32
+                text: ln.clone()
+            })
+        } else if ln.starts_with("+") && !ln.starts_with("+++") {
+            let body = if ln.len() > 1u64 { ln[1u64..ln.len()].clone() } else { "" }
+            out.push(DiffLine {
+                kind: .Add
+                old_line: 0u32
+                new_line: new_ln
+                text: move body
+            })
+            new_ln += 1u32
+        } else if ln.starts_with("-") && !ln.starts_with("---") {
+            let body = if ln.len() > 1u64 { ln[1u64..ln.len()].clone() } else { "" }
+            out.push(DiffLine {
+                kind: .Del
+                old_line: old_ln
+                new_line: 0u32
+                text: move body
+            })
+            old_ln += 1u32
+        } else {
+            let body = if ln.starts_with(" ") && ln.len() > 1u64 {
+                ln[1u64..ln.len()].clone()
+            } else {
+                ln.clone()
+            }
+            out.push(DiffLine {
+                kind: .Context
+                old_line: old_ln
+                new_line: new_ln
+                text: move body
+            })
+            if old_ln > 0u32 { old_ln += 1u32 }
+            if new_ln > 0u32 { new_ln += 1u32 }
+        }
+        i += 1u64
+    }
+    move out
+}

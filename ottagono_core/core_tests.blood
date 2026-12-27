@@ -1,0 +1,106 @@
+/// Comprehensive unit tests for ottagono_core (JSON decoders, diff, markdown, base64, formatting).
+namespace ottagono_core
+
+test "base64 decodes GitHub README content" {
+    let b64 = "IyBPdHRhZ29ubwoKUHVyZS1CbG9vZCBHaXRIdWIgY2xpZW50Lgo="
+    let decoded = decode_base64(b64)
+    assert decoded == "# Ottagono\n\nPure-Blood GitHub client.\n"
+}
+
+test "parse_user and parse_repos decode GitHub REST v3 payloads" {
+    let ujson = "{\"login\":\"octocat\",\"name\":\"Octo Dev\",\"bio\":\"Systems\",\"public_repos\":77,\"total_private_repos\":12,\"followers\":42,\"following\":10,\"html_url\":\"https://github.com/octocat\"}"
+    let uopt = parse_user(std.bytes.of_str(ujson).view_of())
+    let .Some(u) = uopt else { assert false; return }
+    assert u.login == "octocat"
+    assert u.public_repos == 77u64
+    assert u.private_repos == 12u64
+
+    let rjson = "[{\"id\":1,\"name\":\"carapace\",\"full_name\":\"tedin7/carapace\",\"owner\":{\"login\":\"tedin7\"},\"description\":\"APK parser\",\"language\":\"Blood\",\"stargazers_count\":15,\"forks_count\":2,\"open_issues_count\":1,\"private\":false,\"pushed_at\":\"2026-12-27T10:00:00Z\",\"default_branch\":\"main\"}]"
+    let repos = parse_repos(std.bytes.of_str(rjson).view_of(), false)
+    assert repos.len() == 1u64
+    assert repos[0u64].name == "carapace"
+    assert repos[0u64].language == "Blood"
+    assert repos[0u64].stargazers_count == 15u64
+}
+
+test "parse_notifications extracts unread and issue number" {
+    let njson = "[{\"id\":\"991\",\"unread\":true,\"reason\":\"mention\",\"updated_at\":\"2026-12-27T17:00:00Z\",\"subject\":{\"title\":\"Fix Vulkan insets\",\"type\":\"PullRequest\",\"url\":\"https://api.github.com/repos/tedin7/ottagono/pulls/42\"},\"repository\":{\"full_name\":\"tedin7/ottagono\"}}]"
+    let notifs = parse_notifications(std.bytes.of_str(njson).view_of())
+    assert notifs.len() == 1u64
+    assert notifs[0u64].unread
+    assert notifs[0u64].issue_number == 42u64
+    assert notifs[0u64].repo_full_name == "tedin7/ottagono"
+}
+
+test "parse_unified_diff tracks old and new line numbers" {
+    let patch = "@@ -10,4 +10,5 @@ fn main()\n let a = 1\n-let b = 2\n+let b = 3\n+let c = 4\n return a"
+    let lines = parse_unified_diff(patch, 100u64)
+    assert lines.len() == 6u64
+    assert lines[0u64].kind == .Hunk
+    assert lines[1u64].kind == .Context && lines[1u64].old_line == 10u32 && lines[1u64].new_line == 10u32
+    assert lines[2u64].kind == .Del && lines[2u64].old_line == 11u32
+    assert lines[3u64].kind == .Add && lines[3u64].new_line == 11u32
+    assert lines[4u64].kind == .Add && lines[4u64].new_line == 12u32
+    assert lines[5u64].kind == .Context && lines[5u64].old_line == 12u32 && lines[5u64].new_line == 13u32
+}
+
+test "parse_markdown_blocks parses headings, inline links, bullets, and code fences" {
+    let md = "# Title\n\nHello **world** with [link](https://example.com).\n\n- Item one\n- Item two\n\n```blood\nlet x = 1\n```\n"
+    let blocks = parse_markdown_blocks(md, 50u64)
+    assert blocks.len() == 5u64
+    assert blocks[0u64].kind == .Heading1 && blocks[0u64].text == "Title"
+    assert blocks[1u64].kind == .Paragraph && blocks[1u64].text == "Hello world with link."
+    assert blocks[2u64].kind == .Bullet && blocks[2u64].text == "Item one"
+    assert blocks[4u64].kind == .CodeBlock && blocks[4u64].text == "let x = 1"
+}
+
+test "parse_notifications handles null subject url for CheckSuite" {
+    let njson = "[{\"id\":\"1001\",\"unread\":true,\"reason\":\"ci_activity\",\"updated_at\":\"2026-12-27T17:00:00Z\",\"subject\":{\"title\":\"CI run failed\",\"type\":\"CheckSuite\",\"url\":null},\"repository\":{\"full_name\":\"example/app\"}}]"
+    let notifs = parse_notifications(std.bytes.of_str(njson).view_of())
+    assert notifs.len() == 1u64
+    assert notifs[0u64].unread
+    assert notifs[0u64].issue_number == 0u64
+    assert notifs[0u64].subject_type == "CheckSuite"
+    assert notifs[0u64].repo_full_name == "example/app"
+}
+
+test "parse_github_url routes repos, issues, PRs, commits, files, and users" {
+    let t1 = parse_github_url("https://github.com/anomalyco/blood/issues/754#issuecomment-123")
+    if t1 is .Issue { full_name, number, is_pr } {
+        assert full_name == "anomalyco/blood"
+        assert number == 754u64
+        assert !is_pr
+    } else { assert false }
+
+    let t2 = parse_github_url("https://github.com/tedin7/carapace/pull/12/files")
+    if t2 is .Issue { full_name, number, is_pr } {
+        assert full_name == "tedin7/carapace"
+        assert number == 12u64
+        assert is_pr
+    } else { assert false }
+
+    let t3 = parse_github_url("https://github.com/anomalyco/blood/blob/main/pkg/ui/view.blood")
+    if t3 is .RepoFile { full_name, path } {
+        assert full_name == "anomalyco/blood"
+        assert path == "pkg/ui/view.blood"
+    } else { assert false }
+
+    let t4 = parse_github_url("https://github.com/tedin7/ottagono/commit/abc1234")
+    if t4 is .Commit { full_name, sha } {
+        assert full_name == "tedin7/ottagono"
+        assert sha == "abc1234"
+    } else { assert false }
+
+    let t5 = parse_github_url("https://github.com/anomalyco")
+    if t5 is .User { login } {
+        assert login == "anomalyco"
+    } else { assert false }
+}
+
+test "relative time and compact formatters" {
+    assert format_compact(999u64) == "999"
+    assert format_compact(1450u64) == "1.4k"
+    assert format_compact(2000u64) == "2k"
+    assert format_relative_time("2026-12-27T17:00:00Z", 1798390800u64 + 180u64) == "3m ago"
+    assert format_relative_time("2026-12-27T17:00:00Z", 1798390800u64 + 7200u64) == "2h ago"
+}
