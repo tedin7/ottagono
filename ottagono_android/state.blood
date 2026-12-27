@@ -493,9 +493,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
         }
         .RunTopicExplore { query } => {
+            s.nav_stack.clear()
+            s.screen = .Repos
             s.repo_filter = .Explore
             s.showing_search = true
             s.search_results = []
+            s.error_banner = ""
             s.pending = .SearchGitHub { query: move query }
         }
         .ClearSearch => {
