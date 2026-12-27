@@ -691,13 +691,50 @@ static bool blood_android_jni_keyboard(ANativeActivity *activity, JNIEnv *env, b
     if (blood_android_jni_clear_exception(env) || decor == NULL) goto done;
 
     if (show) {
+        // Android 11-17 (API 30+): WindowInsetsController.show(WindowInsets.Type.ime() = 8)
+        // reliably opens Gboard on a NativeActivity even without a Java EditText.
+        jmethodID m_ctrl = blood_android_jni_method(
+            env, window, "getInsetsController", "()Landroid/view/WindowInsetsController;");
+        if (m_ctrl != NULL) {
+            jobject ctrl = (*env)->CallObjectMethod(env, window, m_ctrl);
+            if (!blood_android_jni_clear_exception(env) && ctrl != NULL) {
+                jmethodID m_show = blood_android_jni_method(env, ctrl, "show", "(I)V");
+                if (m_show != NULL) {
+                    (*env)->CallVoidMethod(env, ctrl, m_show, (jint)8);
+                    if (!blood_android_jni_clear_exception(env)) ok = true;
+                }
+                blood_android_jni_delete_local(env, ctrl);
+            }
+        }
+        // Belt-and-suspenders: ensure DecorView is focusable & request via InputMethodManager too.
+        jmethodID m_ftm = blood_android_jni_method(env, decor, "setFocusableInTouchMode", "(Z)V");
+        if (m_ftm != NULL) { (*env)->CallVoidMethod(env, decor, m_ftm, JNI_TRUE); blood_android_jni_clear_exception(env); }
+        jmethodID m_rf = blood_android_jni_method(env, decor, "requestFocus", "()Z");
+        if (m_rf != NULL) { (void)(*env)->CallBooleanMethod(env, decor, m_rf); blood_android_jni_clear_exception(env); }
         method = blood_android_jni_method(
             env, imm, "showSoftInput", "(Landroid/view/View;I)Z");
-        if (method == NULL) goto done;
-        jboolean shown = (*env)->CallBooleanMethod(env, imm, method, decor, (jint)0);
-        if (blood_android_jni_clear_exception(env)) goto done;
-        ok = shown == JNI_TRUE;
+        if (method != NULL) {
+            jboolean shown = (*env)->CallBooleanMethod(env, imm, method, decor, (jint)2);
+            if (!blood_android_jni_clear_exception(env) && shown == JNI_TRUE) ok = true;
+        }
+        if (!ok) {
+            ANativeActivity_showSoftInput(activity, ANATIVEACTIVITY_SHOW_SOFT_INPUT_FORCED);
+            ok = true;
+        }
     } else {
+        jmethodID m_ctrl = blood_android_jni_method(
+            env, window, "getInsetsController", "()Landroid/view/WindowInsetsController;");
+        if (m_ctrl != NULL) {
+            jobject ctrl = (*env)->CallObjectMethod(env, window, m_ctrl);
+            if (!blood_android_jni_clear_exception(env) && ctrl != NULL) {
+                jmethodID m_hide = blood_android_jni_method(env, ctrl, "hide", "(I)V");
+                if (m_hide != NULL) {
+                    (*env)->CallVoidMethod(env, ctrl, m_hide, (jint)8);
+                    if (!blood_android_jni_clear_exception(env)) ok = true;
+                }
+                blood_android_jni_delete_local(env, ctrl);
+            }
+        }
         method = blood_android_jni_method(
             env, decor, "getWindowToken", "()Landroid/os/IBinder;");
         if (method == NULL) goto done;
@@ -708,7 +745,7 @@ static bool blood_android_jni_keyboard(ANativeActivity *activity, JNIEnv *env, b
         if (method == NULL) goto done;
         jboolean hidden = (*env)->CallBooleanMethod(env, imm, method, token, (jint)0);
         if (blood_android_jni_clear_exception(env)) goto done;
-        ok = hidden == JNI_TRUE;
+        if (hidden == JNI_TRUE) ok = true;
     }
 
 done:

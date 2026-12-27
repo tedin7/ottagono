@@ -1121,9 +1121,15 @@ pub fn blood_android_event(
         if app.state.busy_count > 0u32 || app.state.device_polling {
             extra_flags = extra_flags | ui.android.REQ_WANTS_FRAME
         }
+        let fid = app.surface.inner.window.focused()
+        let editor_bytes: u32 = if app.surface.inner.window.field_route(fid) is .Some(_) {
+            4096u32
+        } else {
+            0u32
+        }
         let dirty = app.dirty
         app.dirty = false
-        ui.android.Surface.requests(app.surface, 0u32, dirty) | extra_flags
+        ui.android.Surface.requests(app.surface, editor_bytes, dirty) | extra_flags
     }
     match result {
         .Some(flags) => flags
