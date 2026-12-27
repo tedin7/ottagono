@@ -552,14 +552,16 @@ priv fn draw_repos(s: State, mut v: ui.View<Msg>, p: Palette) {
     }
 
     let (owned_c, _pub_c, priv_c, _os) = owned_stats(s)
-    v.row("rfilt", ui.Box { gap: 5.0 }) { mut v =>
+    v.row("rfilt1", ui.Box { gap: 6.0 }) { mut v =>
         v.button_styled("fa", "All (${s.repos.len()})", v.style(style_chip(p, s.repo_filter == .All)), .SetRepoFilter { filter: .All })
         v.button_styled("fm", "Mine (${owned_c})", v.style(style_chip(p, s.repo_filter == .Mine)), .SetRepoFilter { filter: .Mine })
         if !s.token.is_empty() {
-            v.button_styled("fv", "Priv (${priv_c})", v.style(style_chip(p, s.repo_filter == .Private)), .SetRepoFilter { filter: .Private })
+            v.button_styled("fv", "Private (${priv_c})", v.style(style_chip(p, s.repo_filter == .Private)), .SetRepoFilter { filter: .Private })
         }
-        v.button_styled("fs", "Star (${s.starred_repos.len()})", v.style(style_chip(p, s.repo_filter == .Starred)), .SetRepoFilter { filter: .Starred })
-        v.button_styled("fe", "Explore", v.style(style_chip(p, s.repo_filter == .Explore)), .SetRepoFilter { filter: .Explore })
+    }
+    v.row("rfilt2", ui.Box { gap: 6.0 }) { mut v =>
+        v.button_styled("fs", "Starred (${s.starred_repos.len()})", v.style(style_chip(p, s.repo_filter == .Starred)), .SetRepoFilter { filter: .Starred })
+        v.button_styled("fe", "Explore GitHub", v.style(style_chip(p, s.repo_filter == .Explore)), .SetRepoFilter { filter: .Explore })
     }
 
     if !s.showing_search {
@@ -699,18 +701,20 @@ priv fn draw_repo_detail(s: State, mut v: ui.View<Msg>, p: Palette) {
             }
         }
         let pinned = is_repo_pinned(s, s.cur_repo_full)
-        v.row("racts", ui.Box { gap: 6.0 }) { mut v =>
+        v.row("racts1", ui.Box { gap: 6.0 }) { mut v =>
             if !s.token.is_empty() {
                 v.button_styled("star", if s.cur_repo_starred { "★ Starred" } else { "☆ Star" }, cmp_btn, .ToggleStarRepo)
             }
-            v.button_styled("pin", if pinned { "Unpin" } else { "Pin" }, cmp_btn, .TogglePinRepo)
+            v.button_styled("pin", if pinned { "Unpin" } else { "Pin to Home" }, cmp_btn, .TogglePinRepo)
             if s.cur_repo is .Some(r) && !r.owner.is_empty() {
                 v.button_styled("own", "@${r.owner}", cmp_btn, .OpenUserProfile { login: r.owner.clone() })
             }
-            v.button_styled("clone", "Copy URL", cmp_btn, .CopyText {
+        }
+        v.row("racts2", ui.Box { gap: 6.0 }) { mut v =>
+            v.button_styled("clone", "Copy Clone URL", cmp_btn, .CopyText {
                 text: "https://github.com/${s.cur_repo_full}.git", label: "Clone URL copied"
             })
-            v.button_styled("web", "Web", cmp_btn, .OpenUrl { url: "https://github.com/${s.cur_repo_full}" })
+            v.button_styled("web", "Open Web", cmp_btn, .OpenUrl { url: "https://github.com/${s.cur_repo_full}" })
         }
     }
 
