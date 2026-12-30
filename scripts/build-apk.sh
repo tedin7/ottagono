@@ -18,7 +18,7 @@ OUT_DIR="$ROOT/dist"
 BUILD_DIR="$ROOT/build-apk"
 mkdir -p "$OUT_DIR" "$BUILD_DIR"
 
-echo "==> 1/5 Compiling libottagono.so (Blood v0.0.23 -> android-arm64 cdylib, --release)"
+echo "==> 1/5 Compiling libottagono.so (Blood v0.0.28 -> android-arm64 cdylib, --release)"
 cd "$ROOT"
 "$BLOOD_BIN" build ottagono_android.main --release --emit cdylib --target android-arm64 -o "$BUILD_DIR/libottagono.so"
 
