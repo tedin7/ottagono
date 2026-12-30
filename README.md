@@ -1,6 +1,7 @@
 # Ottagono — Ultra-Light GitHub Client for Android (Pure Blood)
 
 [![BloodPkg](https://bloodpkg.org/badge/tedin7/ottagono-blood.svg)](https://bloodpkg.org/pkg/tedin7/ottagono-blood/)
+[![BloodPkg](https://bloodpkg.org/badge/tedin7/ottagono.svg)](https://bloodpkg.org/pkg/tedin7/ottagono/)
 
 Zero-Java, zero-Kotlin, zero-telemetry Android GitHub client built in **Blood `0.0.23`** (`pkg/ui`, `pkg/ui/android`, `pkg/motion`) with Material 3 Expressive + Liquid Glass Paper White (`#F9F8F6`) & Granite Dark (`#121211`) themes.
 
