@@ -18,6 +18,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
+<p align="center">
+  <a href="https://tedin7.github.io/ottagono/">
+    <picture>
+      <source srcset="site/demo.webp" type="image/webp">
+      <img src="site/headline.png" width="800" alt="ottagono live demo preview">
+    </picture>
+  </a>
+</p>
+
 Zero-Java, zero-Kotlin, zero-telemetry Android GitHub client built in **Blood** (`pkg/ui`, `pkg/ui/android`, `pkg/motion`) with Material 3 Expressive + Liquid Glass Paper White (`#F9F8F6`) & Granite Dark (`#121211`) themes.
 
 ## You need &nbsp;|&nbsp; You use
