@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ottagono — Ultra-Light Pure-Blood GitHub Client for Android</title>
+  <meta name="description" content="ottagono is a ~1.5 MB signed arm64 Android GitHub client written in pure Blood (0 classes.dex, 0 Java/Kotlin, 0 telemetry) with ETag 304 caching, unified PR diffs, GitHub Actions CI, and Liquid Glass themes.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ottagono — ~1.5 MB GitHub Client for Android in Blood">
+  <meta property="og:description" content="Zero Java, zero Kotlin, zero classes.dex, zero telemetry. ETag 304 disk caching, OAuth Device Flow, PR diffs, and GitHub Actions CI.">
+  <meta property="og:url" content="https://tedin7.github.io/ottagono/">
+  <meta property="og:image" content="https://tedin7.github.io/ottagono/site/share.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ottagono — Pure-Blood Android GitHub Client">
+  <meta name="twitter:description" content="~1.5 MB arm64 APK · 0 classes.dex · ETag 304 cache · 0 telemetry.">
+  <meta name="twitter:image" content="https://tedin7.github.io/ottagono/site/share.png">
+  <link rel="canonical" href="https://tedin7.github.io/ottagono/">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='10,3 22,3 29,10 29,22 22,29 10,29 3,22 3,10' fill='%230d1117' stroke='%2358a6ff' stroke-width='2.2'/%3E%3Cpolygon points='12,8 20,8 24,12 24,20 20,24 12,24 8,20 8,12' fill='%233fb950' fill-opacity='0.28' stroke='%233fb950' stroke-width='1.5'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1c2128;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --purple: #bc8cff;
+      --red: #f85149;
+      --font-mono: ui-monospace, SFMono-Regular, "Liberation Mono", Menlo, monospace;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { overflow-x: clip; scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.56;
+      overflow-x: clip;
+    }
+    .num { font-variant-numeric: tabular-nums; }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+    header.gh-nav {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(13, 17, 23, 0.94);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+    .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 56px; gap: 14px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-weight: 800; font-size: 17px; color: var(--text); }
+    .oct { width: 18px; height: 18px; clip-path: polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%); background: var(--blue); display: inline-block; }
+    nav.links { display: flex; gap: 16px; font-family: var(--font-mono); font-size: 13px; }
+    nav.links a { color: var(--muted); }
+    nav.links a:hover { color: var(--blue); text-decoration: none; }
+    .hero { display: grid; grid-template-columns: 1fr 1.05fr; gap: 30px; padding: 46px 0 34px; align-items: center; border-bottom: 1px solid var(--border); }
+    .badge-top {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 4px 10px; border-radius: 99px; font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+      color: var(--green); border: 1px solid rgba(63,185,80,0.45); background: rgba(63,185,80,0.12);
+    }
+    h1 { font-family: var(--font-mono); font-size: clamp(2rem, 4.3vw, 3.1rem); line-height: 1.08; letter-spacing: -0.03em; margin: 14px 0; }
+    .lead { color: var(--muted); font-size: 16px; max-width: 55ch; margin: 0 0 20px; }
+    .copy-bar {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+      padding: 9px 12px; font-family: var(--font-mono); font-size: 13px; overflow-x: auto;
+    }
+    .copy-bar code { flex: 1; white-space: nowrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-family: var(--font-mono);
+      font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--blue); }
+    .btn.green { background: #238636; border-color: #2ea043; color: #f0f6fc; }
+    .btn.blue { background: rgba(88,166,255,0.16); border-color: var(--blue); color: var(--blue); }
+    .video-box { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .video-box video { width: 100%; height: auto; display: block; aspect-ratio: 16 / 9; }
+    .video-foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0 8px; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; }
+    .stat .v { font-family: var(--font-mono); font-size: 24px; font-weight: 800; color: var(--green); }
+    .stat .v.b { color: var(--blue); }
+    .stat .v.p { color: var(--purple); }
+    .stat .l { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    section { padding: 36px 0; border-bottom: 1px solid var(--border); }
+    h2 { font-family: var(--font-mono); font-size: 22px; margin: 0 0 8px; }
+    .sub { color: var(--muted); margin: 0 0 18px; max-width: 68ch; font-size: 15px; }
+    .tui-shell {
+      border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+      background: var(--surface); font-family: var(--font-mono); font-size: 13px;
+    }
+    .tui-top {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+    }
+    .tui-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tui-body { display: grid; grid-template-columns: 1fr 290px; min-height: 250px; }
+    .tui-main { padding: 14px; border-right: 1px solid var(--border); }
+    .tui-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: var(--bg); }
+    .tui-row.sel { border-color: var(--blue); }
+    .diff-add { background: rgba(63,185,80,0.16); color: #7ee787; padding: 3px 8px; border-radius: 3px; }
+    .diff-del { background: rgba(248,81,73,0.16); color: #ffa198; padding: 3px 8px; border-radius: 3px; }
+    .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; border: 1px solid; }
+    .pill.open { color: var(--green); border-color: var(--green); background: rgba(63,185,80,0.12); }
+    .pill.merged { color: var(--purple); border-color: var(--purple); background: rgba(188,140,255,0.12); }
+    .pill.info { color: var(--blue); border-color: var(--blue); background: rgba(88,166,255,0.12); }
+    .phone-side { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .phone-card { border-radius: 12px; padding: 14px; border: 1px solid var(--border); transition: all 0.2s ease; }
+    .phone-card.granite { background: #121211; color: #f1f0ec; border-color: #2f2f2c; }
+    .phone-card.paper { background: #f9f8f6; color: #1b1b18; border-color: #d6d3cb; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 14px; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-family: var(--font-mono); font-size: 12px; color: var(--blue); background: var(--surface-2); text-transform: uppercase; }
+    tr:last-child td { border-bottom: none; }
+    td code { font-family: var(--font-mono); font-size: 13px; color: var(--green); }
+    .issues-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .issue-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+    footer { padding: 26px 0 40px; color: var(--muted); font-family: var(--font-mono); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    @media (max-width: 860px) {
+      .hero, .tui-body { grid-template-columns: 1fr; }
+      .tui-main { border-right: none; border-bottom: 1px solid var(--border); }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 480px) {
+      .stats { grid-template-columns: 1fr; }
+      .nav-inner { height: auto; padding: 10px 0; }
+    }
+  </style>
+</head>
+<body>
+<header class="gh-nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top"><span class="oct"></span>ottagono</a>
+    <nav class="links">
+      <a href="#explorer">Matrix Explorer</a>
+      <a href="#api">Modules</a>
+      <a href="#agent">Send your agent</a>
+      <a href="https://github.com/tedin7/ottagono">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top" class="wrap">
+  <section class="hero">
+    <div>
+      <span class="badge-top">PURE BLOOD ANDROID · v0.2.0 · 0 classes.dex</span>
+      <h1>GitHub in ~1.5 MB. Zero Java. Zero Kotlin.</h1>
+      <p class="lead">Ultra-light native Android client for GitHub REST v3 with automatic <strong>ETag (<code>If-None-Match</code>)</strong> disk caching, unified PR diff viewer, Actions CI re-run, deep links, and Paper White / Granite Dark Liquid Glass themes.</p>
+      <div class="copy-bar">
+        <code id="install-cmd">ANDROID_HOME=/path/to/android-sdk ./scripts/build-apk.sh</code>
+        <button class="btn green" data-copy="install-cmd">Copy</button>
+      </div>
+    </div>
+    <div class="video-box">
+      <video id="demo-video" autoplay loop muted playsinline poster="site/share.png" aria-label="Animated Ottagono pane navigation across Repos, PR Diff, Issues, and Inbox">
+        <source src="site/demo.mp4" type="video/mp4">
+      </video>
+      <div class="video-foot">
+        <span>j/k · Enter · / · ETag 304 · ~1.5 MB APK</span>
+        <button class="btn" id="video-toggle" type="button" style="min-height:28px;padding:0 10px;">Pause</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats num">
+    <div class="stat"><div class="v">~1.5 MB</div><div class="l">Signed arm64 APK (vs ~120 MB official)</div></div>
+    <div class="stat"><div class="v b">0</div><div class="l"><code>classes.dex</code> &amp; background services</div></div>
+    <div class="stat"><div class="v p">304</div><div class="l">ETag cache hits consume 0 API quota</div></div>
+    <div class="stat"><div class="v">caps: []</div><div class="l">Pure <code>ottagono_core</code> parser &amp; diff engine</div></div>
+  </div>
+
+  <section id="explorer">
+    <h2>Interactive Matrix &amp; ETag Quota Explorer</h2>
+    <p class="sub">Switch panes with buttons or keyboard (<code>j/k</code> to move cursor, <code>1-4</code> to switch tabs), test <strong>ETag 304</strong> cache hits, and toggle Ottagono's real Liquid Glass themes (Granite Dark <code>#121211</code> / Paper White <code>#F9F8F6</code>).</p>
+    <div class="tui-shell">
+      <div class="tui-top">
+        <div class="tui-tabs">
+          <button class="btn blue" type="button" data-tab="repos">1: Repos</button>
+          <button class="btn" type="button" data-tab="diff">2: PR Diff</button>
+          <button class="btn" type="button" data-tab="issues">3: Issues</button>
+          <button class="btn" type="button" data-tab="inbox">4: Inbox</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn green" type="button" id="etag-btn">Simulate ETag 304</button>
+          <span class="num" id="quota-display" style="color:var(--green);font-weight:700;">Quota: 4982 / 5000 (0 used)</span>
+        </div>
+      </div>
+      <div class="tui-body">
+        <div class="tui-main" id="tui-content"></div>
+        <div class="phone-side">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--muted);font-size:12px;">ANDROID PREVIEW</span>
+            <button class="btn" type="button" id="theme-flip" style="min-height:28px;padding:0 10px;">Paper White</button>
+          </div>
+          <div class="phone-card granite" id="phone-card">
+            <div style="font-size:11px;opacity:0.7;margin-bottom:6px;" id="phone-mode-lbl">GRANITE DARK · #121211</div>
+            <div style="font-weight:700;font-size:15px;margin-bottom:4px;">tedin7/ottagono</div>
+            <div style="font-size:12px;opacity:0.8;margin-bottom:10px;">1.5 MB arm64 · 16 KiB aligned · v3 signed</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="pill open">CI pass</span>
+              <span class="pill info">ETag cached</span>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);" id="etag-log">Ready — tap "Simulate ETag 304".</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="api">
+    <h2>You need &nbsp;|&nbsp; You use</h2>
+    <p class="sub">Split workspace: <code>ottagono_core</code> stays pure (<code>caps: []</code>) while <code>ottagono_android</code> connects directly to Vulkan/Android via C23 host shims.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>You need</th><th>Where / Command</th></tr></thead>
+        <tbody>
+          <tr><td>Build signed 16 KiB-aligned arm64 APK</td><td><code>ANDROID_HOME=/path/to/android-sdk ./scripts/build-apk.sh</code></td></tr>
+          <tr><td>Pure GitHub REST v3 JSON parsers</td><td><code>ottagono_core/json_parse.blood</code> (<code>caps: []</code>)</td></tr>
+          <tr><td>Unified PR diff parser</td><td><code>ottagono_core/diff.blood</code></td></tr>
+          <tr><td>README Markdown block/inline parser</td><td><code>ottagono_core/markdown.blood</code></td></tr>
+          <tr><td>Run pure core unit tests</td><td><code>blood check --all-errors &amp;&amp; blood test --release</code></td></tr>
+          <tr><td>Secretless auth (no third-party server)</td><td>PAT (<code>0600</code> FBE sandbox) or OAuth Device Flow (RFC 8628)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 style="margin:22px 0 8px;font-family:var(--font-mono);font-size:16px;">Install the Agent Skill</h3>
+    <div class="copy-bar">
+      <code id="skill-cmd">npx skills add tedin7/ottagono</code>
+      <button class="btn blue" data-copy="skill-cmd">Copy</button>
+    </div>
+  </section>
+
+  <section id="agent">
+    <h2>Send your agent</h2>
+    <p class="sub">Live open issues from GitHub. Copy a ready prompt for your agent.</p>
+    <div class="issues-grid" id="issues-list"></div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>ottagono · MIT License · Independent project (not affiliated with GitHub, Inc. or Blood).</span>
+  <span><a href="https://github.com/tedin7/ottagono">GitHub</a> · <a href="https://github.com/tedin7/ottagono/blob/main/docs/ROADMAP.md">Roadmap</a> · <a href="https://github.com/tedin7/ottagono/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/tedin7/ottagono/blob/main/CHANGELOG.md">Changelog</a></span>
+</footer>
+
+<script>
+(() => {
+  const video = document.getElementById('demo-video');
+  const vbtn = document.getElementById('video-toggle');
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { video.pause(); vbtn.textContent = 'Play'; }
+  vbtn.addEventListener('click', () => {
+    if (video.paused) { video.play(); vbtn.textContent = 'Pause'; } else { video.pause(); vbtn.textContent = 'Play'; }
+  });
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-copy]');
+    if (!btn) return;
+    const el = document.getElementById(btn.getAttribute('data-copy'));
+    if (!el) return;
+    navigator.clipboard.writeText(el.textContent.trim()).then(() => {
+      const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = old, 1400);
+    });
+  });
+
+  const DATA = {
+    repos: [
+      { left: 'tedin7/ottagono · Pure-Blood Android GitHub client', badge: 'v0.2.0', cls: 'open' },
+      { left: 'tedin7/pharos · Lighthouse v13 replacement', badge: 'CI ok', cls: 'info' },
+      { left: 'tedin7/setaccio-html · 485 KiB HTML extractor', badge: 'v0.4.0', cls: 'merged' },
+      { left: 'tedin7/squillo · Web Push RFC 8291/8292', badge: 'v0.1.1', cls: 'open' },
+    ],
+    issues: [
+      { left: '#4 Add GitHub Link header pagination for repos, issues, commits', badge: 'open', cls: 'open' },
+      { left: '#3 Support task-list checkboxes & blockquotes in markdown.blood', badge: 'core', cls: 'info' },
+      { left: '#2 Expand core_tests.blood with realistic GitHub API fixtures', badge: 'tests', cls: 'merged' },
+    ],
+    inbox: [
+      { left: 'CI green on main (arm64-release APK 1.5 MB)', badge: 'ottagono', cls: 'open' },
+      { left: 'PR #12 ready to review & squash-merge', badge: 'pharos', cls: 'merged' },
+      { left: 'New comment on Issue #2', badge: 'squillo', cls: 'info' },
+    ],
+  };
+  let curTab = 'repos', curRow = 0, hits = 0, isGranite = true;
+  const content = document.getElementById('tui-content');
+  function renderTab() {
+    document.querySelectorAll('[data-tab]').forEach(b => {
+      b.classList.toggle('blue', b.getAttribute('data-tab') === curTab);
+    });
+    if (curTab === 'diff') {
+      content.innerHTML = `<div style="color:var(--blue);margin-bottom:8px;">@@ -42,6 +42,9 @@ ETag If-None-Match cache</div>
+        <div style="padding:3px 8px;color:var(--muted);">  let req = gh.get(url)</div>
+        <div class="diff-del">- let body = fetch_full(url)</div>
+        <div class="diff-add">+ if let Some(etag) = cache.etag(url) {</div>
+        <div class="diff-add">+     req.header("If-None-Match", etag)</div>
+        <div class="diff-add">+ }</div>
+        <div style="padding:3px 8px;color:var(--text);">  match status { 304 =&gt; cache.body(url) }</div>`;
+      return;
+    }
+    const rows = DATA[curTab];
+    curRow = Math.min(curRow, rows.length - 1);
+    content.innerHTML = rows.map((r, i) => `<div class="tui-row ${i===curRow?'sel':''}"><span>${i===curRow?'▸ ':''}${r.left}</span><span class="pill ${r.cls}">${r.badge}</span></div>`).join('');
+  }
+  document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
+    curTab = b.getAttribute('data-tab'); curRow = 0; renderTab();
+  }));
+  document.getElementById('etag-btn').addEventListener('click', () => {
+    hits++;
+    document.getElementById('quota-display').textContent = `Quota: 4982 / 5000 (0 used · ${hits} 304 hit${hits>1?'s':''})`;
+    document.getElementById('etag-log').textContent = `HTTP 304 Not Modified — served from disk cache (${hits}x saved).`;
+  });
+  document.getElementById('theme-flip').addEventListener('click', (e) => {
+    isGranite = !isGranite;
+    const card = document.getElementById('phone-card');
+    card.className = 'phone-card ' + (isGranite ? 'granite' : 'paper');
+    document.getElementById('phone-mode-lbl').textContent = isGranite ? 'GRANITE DARK · #121211' : 'PAPER WHITE · #F9F8F6';
+    e.target.textContent = isGranite ? 'Paper White' : 'Granite Dark';
+  });
+  document.addEventListener('keydown', (e) => {
+    if (['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+    if (e.key === 'j') { curRow++; renderTab(); }
+    else if (e.key === 'k') { curRow = Math.max(0, curRow - 1); renderTab(); }
+    else if (e.key === '1') { curTab = 'repos'; renderTab(); }
+    else if (e.key === '2') { curTab = 'diff'; renderTab(); }
+    else if (e.key === '3') { curTab = 'issues'; renderTab(); }
+    else if (e.key === '4') { curTab = 'inbox'; renderTab(); }
+  });
+  renderTab();
+
+  const fallback = [
+    { number: 4, title: 'Add GitHub Link header pagination support for repos, issues, and commits', html_url: 'https://github.com/tedin7/ottagono/issues/4' },
+    { number: 3, title: 'Support task-list checkboxes and blockquotes in ottagono_core/markdown.blood', html_url: 'https://github.com/tedin7/ottagono/issues/3' },
+    { number: 2, title: 'Expand ottagono_core/core_tests.blood with realistic GitHub API fixtures', html_url: 'https://github.com/tedin7/ottagono/issues/2' },
+  ];
+  const list = document.getElementById('issues-list');
+  function renderIssues(items) {
+    list.innerHTML = items.map(it => {
+      const prompt = `Clone tedin7/ottagono, read JOIN.md and skills/ottagono/SKILL.md, and fix issue #${it.number}: "${it.title}". Keep ottagono_core caps: [] and verify with blood check --all-errors && blood test --release.`;
+      const pid = 'ip-' + it.number;
+      return `<div class="issue-card"><div><div style="font-family:var(--font-mono);font-size:12px;color:var(--green);font-weight:700;">ISSUE #${it.number}</div><a style="display:block;font-weight:700;color:var(--text);margin-top:4px;" href="${it.html_url}">${it.title.replace(/</g,'&lt;')}</a></div><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn green" type="button" data-copy="${pid}">Copy agent prompt</button><a class="btn" href="${it.html_url}">Open</a><span id="${pid}" hidden>${prompt.replace(/</g,'&lt;')}</span></div></div>`;
+    }).join('');
+  }
+  fetch('https://api.github.com/repos/tedin7/ottagono/issues?state=open&per_page=10')
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(d => { const p = d.filter(x => !x.pull_request); renderIssues(p.length ? p : fallback); })
+    .catch(() => renderIssues(fallback));
+})();
+</script>
+</body>
+</html>

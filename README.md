@@ -1,10 +1,47 @@
-# Ottagono — Ultra-Light GitHub Client for Android (Pure Blood)
+<p align="center">
+  <a href="https://tedin7.github.io/ottagono/">
+    <img src="site/headline.png" alt="ottagono — Ultra-Light Pure-Blood GitHub Client for Android" width="838">
+  </a>
+</p>
 
-[![CI](https://github.com/tedin7/ottagono/actions/workflows/ci.yml/badge.svg)](https://github.com/tedin7/ottagono/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://tedin7.github.io/ottagono/"><strong>Live Matrix Explorer</strong></a> ·
+  <a href="docs/ROADMAP.md">Roadmap</a> ·
+  <a href="skills/ottagono/SKILL.md">Agent Skill</a> ·
+  <a href="JOIN.md">Join with an agent</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="llms.txt">llms.txt</a>
+</p>
 
-[Roadmap](docs/ROADMAP.md) · [Join with an agent](JOIN.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](llms.txt)
+<p align="center">
+  <a href="https://github.com/tedin7/ottagono/actions/workflows/ci.yml"><img src="https://github.com/tedin7/ottagono/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+</p>
 
-Zero-Java, zero-Kotlin, zero-telemetry Android GitHub client built in **Blood `0.0.23`** (`pkg/ui`, `pkg/ui/android`, `pkg/motion`) with Material 3 Expressive + Liquid Glass Paper White (`#F9F8F6`) & Granite Dark (`#121211`) themes.
+Zero-Java, zero-Kotlin, zero-telemetry Android GitHub client built in **Blood** (`pkg/ui`, `pkg/ui/android`, `pkg/motion`) with Material 3 Expressive + Liquid Glass Paper White (`#F9F8F6`) & Granite Dark (`#121211`) themes.
+
+## You need &nbsp;|&nbsp; You use
+
+| You need | Where / Command |
+|---|---|
+| Signed 16 KiB-aligned arm64 APK (`~1.5 MB`) | `ANDROID_HOME=/path/to/android-sdk ./scripts/build-apk.sh` |
+| Pure GitHub REST v3 JSON parsers (`caps: []`) | `ottagono_core/json_parse.blood` |
+| Unified PR diff parser | `ottagono_core/diff.blood` |
+| README Markdown block/inline parser | `ottagono_core/markdown.blood` |
+| Core unit tests | `blood check --all-errors && blood test --release` |
+| Direct auth (zero third-party servers) | PAT (`0600` FBE sandbox) or OAuth Device Flow (RFC 8628) |
+
+## Agent Skill
+
+```sh
+npx skills add tedin7/ottagono
+```
+
+## Help build it
+
+> Clone `tedin7/ottagono`, read `JOIN.md`, `AGENTS.md`, and `skills/ottagono/SKILL.md`, pick an open issue from `https://github.com/tedin7/ottagono/issues`, keep `ottagono_core` strictly `caps: []`, and verify with `blood check --all-errors && blood test --release`.
+
+---
 
 ## Highlights
 
