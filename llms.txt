@@ -1,0 +1,40 @@
+# ottagono
+
+> Ultra-lightweight (~1.5 MB) pure-Blood zero-Java GitHub client for Android — Material 3 Expressive + Liquid Glass, ETag caching, unified diffs, Actions CI, and deep links.
+
+## Workspace
+
+- Repo: https://github.com/tedin7/ottagono
+- Version: `v0.2.0`
+- Members:
+  - `ottagono_core` (`caps: []`): pure parsers, diff, Markdown, formatting, models, tests
+  - `ottagono_android`: Android arm64 Vulkan UI (`ui`, `ui.android`, `motion`) + minimal C23 NativeActivity host bridge
+- License: MIT
+- Toolchain: Blood `0.0.28` (tested), Android SDK/NDK r27+ for APK packaging
+
+## Key Modules (`ottagono_core`)
+
+- `model.blood`: `AuthUser`, `Repo`, `Notification`, `IssueItem`, `IssueComment`, `PullFile`, `CommitItem`, `WorkflowRun`, `WorkflowJob`, `ReleaseItem`, `TreeEntry`, `FileContent`
+- `json_parse.blood`: `parse_api_error`, `parse_user`, `parse_repos`, `parse_search_repos`, `parse_notifications`, `parse_issues`, `parse_comments`, `parse_pull_files`, `parse_commits`, `parse_commit_detail`
+- `diff.blood`: `parse_unified_diff(patch, max_lines)`
+- `markdown.blood`: `clean_inline_md(raw)`, `parse_markdown_blocks(src, max_blocks)`
+- `format.blood`: `decode_base64`, `format_compact`, `format_bytes`, `format_iso_short`, `format_relative_time`, `language_color_rgb`, `truncate_utf8`, `url_encode_query`, `json_escape_string`, `filter_and_sort_repos`, `filter_notifications`
+
+## Verify & Build
+
+```sh
+# Pure checks + core tests (no Android SDK needed)
+blood check --all-errors
+blood lint
+BLOOD_NO_VERDICT_CACHE=1 blood test
+
+# Signed arm64 release APK
+ANDROID_HOME=/path/to/android-sdk ./scripts/build-apk.sh
+```
+
+## Docs
+
+- [JOIN.md](JOIN.md): coding-agent onboarding and contributor workflow
+- [docs/ROADMAP.md](docs/ROADMAP.md): current features and roadmap
+- [CONTRIBUTING.md](CONTRIBUTING.md): contribution guidelines and PR checklist
+- [README.md](README.md): highlights, auth modes, and build instructions
