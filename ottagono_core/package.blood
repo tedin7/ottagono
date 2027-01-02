@@ -1,4 +1,5 @@
 Package {
     name: "ottagono_core"
+    version: "0.2.0"
     caps: []
 }
